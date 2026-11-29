@@ -3,9 +3,8 @@
 *Hodie* (Latin for "today") is a free, open-source desktop calendar for
 Windows, macOS and Linux, built around **reminders you can rely on**.
 
-> **Status: early development.** This first version contains the app shell and
-> the reminder engine. The calendar itself (events, recurrence, ICS
-> import/export, Google Calendar sync) is still to come.
+> **Status: early development.** The calendar, repeating events and reminders
+> work. ICS import/export and Google Calendar sync are still to come.
 
 ## Goals
 
@@ -23,22 +22,54 @@ Windows, macOS and Linux, built around **reminders you can rely on**.
 
 ## What works today
 
-- System tray icon (Open Hodie / Show reminders / Quit)
-- Closing a window hides it to the tray instead of quitting
-- "Start Hodie when I log in" setting, which starts Hodie hidden in the tray
+- Month, week, day and list views. Click an empty day or time to add an
+  event; click an event to change or delete it
+- Timed and all-day events, with notes
+- Repeating events: daily, weekly (on chosen days), monthly (on a date, the
+  nth weekday or the last weekday), yearly; every N days/weeks/months/years;
+  ending never, on a date, or after a number of times
+- Change or delete just one occurrence of a repeating event, or all of them
+- Up to 10 reminders per event ("15 minutes before", "1 day before, at
+  9:00 AM" for all-day events, ...)
+- Reminders window with Dismiss, Snooze and Dismiss all
+- System tray icon (Open Hodie / Show reminders / Quit). Closing a window
+  hides it to the tray instead of quitting
+- "Start Hodie when I log in" setting (in Settings), which starts Hodie
+  hidden in the tray
 - Only one copy runs at a time. Opening it again just brings up the
   existing window
-- Reminders: add a reminder for a date and time, and it shows in the reminders
-  window when due, with Dismiss and Snooze
+- Light and dark mode, following your system setting
 
 ## How reminders work
 
 Hodie doesn't try to fire each reminder at an exact moment, which goes wrong
-if the computer is asleep at that moment. Instead it saves every reminder's
-state (pending, snoozed until a time, or dismissed) and checks every 15
-seconds, including right after startup and after waking from sleep: **anything
-whose time has passed and that you haven't dismissed is shown.** A reminder
-can be late, but it can't go missing.
+if the computer is asleep at that moment. Instead, every 15 seconds it looks
+at everything between its last check and now, so after the computer has been
+asleep or off, that one check covers the whole time it was away. Each reminder
+it finds is saved with its own state (pending, snoozed until a time, or
+dismissed), and **anything whose time has passed and that you haven't
+dismissed is shown.** A reminder can be late, but it can't go missing.
+
+Two details:
+
+- If a repeating event missed several reminders while the computer was off
+  (say, a daily reminder during a week away), only the most recent one is
+  shown, not one per day.
+- If an event has several reminders (say, 1 hour and 15 minutes before), a
+  later one replaces an earlier one that's still showing, so each occurrence
+  appears once.
+
+## Where your data is kept
+
+Everything is saved in `calendar.json` in Hodie's app data folder:
+
+- Windows: `%APPDATA%\io.github.chartung17.hodie`
+- macOS: `~/Library/Application Support/io.github.chartung17.hodie`
+- Linux: `~/.local/share/io.github.chartung17.hodie`
+
+Events are stored the way the iCalendar standard stores them (a start time in
+a named time zone, plus a standard repeat rule), so a daily 8:00 event stays at
+8:00 when daylight saving time starts or ends.
 
 ## Developing
 
@@ -92,13 +123,18 @@ will warn when you install them.
 ## Project layout
 
 ```
-index.html, src/main.ts       Main window (reminders list + settings)
+index.html, src/main.ts            Main window: the calendar (FullCalendar)
+src/editor.ts                      The event editor
+src/recurrence.ts                  Repeat options <-> iCalendar repeat rules
+src/dialogs.ts                     Small question dialogs
 reminders.html, src/reminders.ts   The always-on-top reminders window
-src/styles.css                Shared styles
-src-tauri/src/lib.rs          App setup: tray, windows, plugins, commands
-src-tauri/src/reminders.rs    Reminder data, storage and "what's due" logic
-src-tauri/tauri.conf.json     App and window configuration
-.github/workflows/            CI and release pipelines
+src/shared.ts, src/styles.css      Shared types, helpers and styles
+src-tauri/src/lib.rs               App setup: tray, windows, plugins, commands
+src-tauri/src/calendar.rs          Events, time zones, expanding repeats
+src-tauri/src/reminders.rs         Finding reminders whose time has come
+src-tauri/src/store.rs             Saving and changing events and reminders
+src-tauri/tauri.conf.json          App and window configuration
+.github/workflows/                 CI and release pipelines
 ```
 
 ## License

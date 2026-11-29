@@ -3,36 +3,68 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-/** A reminder, as sent by the Rust side. Times are milliseconds since 1970 (UTC). */
-export interface Reminder {
+/** One occurrence of an event, as the calendar shows it. */
+export interface Occurrence {
+  eventId: string;
+  title: string;
+  allDay: boolean;
+  /** All-day: "YYYY-MM-DD". Timed: an exact time (ISO 8601). */
+  start: string;
+  /** Exclusive, in the same format as `start`. */
+  end: string;
+  /** Identifies the occurrence within a repeating event ("YYYY-MM-DDTHH:MM:SS"). */
+  originalStart: string;
+  recurring: boolean;
+  /** Set if this is one changed occurrence of a repeating event. */
+  seriesId: string | null;
+}
+
+/** An event as the editor shows it. Times are wall-clock times in the event's time zone. */
+export interface EventDetails {
   id: string;
   title: string;
-  remindAt: number;
-  snoozedUntil: number | null;
-  dismissed: boolean;
+  notes: string;
+  allDay: boolean;
+  /** All-day: "YYYY-MM-DD". Timed: "YYYY-MM-DDTHH:MM". */
+  start: string;
+  /** All-day: the last day. Timed: "YYYY-MM-DDTHH:MM". */
+  end: string;
+  recurrence: string | null;
+  /** Minutes before the start (negative = after it). */
+  reminders: number[];
+  seriesId: string | null;
+  originalStart: string | null;
+  timeZone: string;
 }
 
-/** When the reminder will (next) appear. */
-export function showAt(r: Reminder): number {
-  return r.snoozedUntil ?? r.remindAt;
+/** What the editor sends when saving. Same formats as `EventDetails`. */
+export interface EventInput {
+  title: string;
+  notes: string;
+  allDay: boolean;
+  start: string;
+  end: string;
+  recurrence: string | null;
+  reminders: number[];
+  /** For new events: the time zone the times are in. */
+  timeZone?: string;
 }
 
-const dateTimeFormat = new Intl.DateTimeFormat(undefined, {
-  weekday: "short",
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-});
-
-/** e.g. "Sat, Nov 28, 7:45 AM" in the user's own locale. */
-export function formatTime(ms: number): string {
-  return dateTimeFormat.format(new Date(ms));
+/** A reminder that is due now. Times are milliseconds since 1970 (UTC). */
+export interface DueReminder {
+  id: string;
+  eventId: string;
+  title: string;
+  allDay: boolean;
+  startsAt: number;
+  /** The occurrence's date, "YYYY-MM-DD". */
+  date: string;
+  showAt: number;
 }
 
-/** Run `refresh` now and whenever the reminders change. */
-export async function keepInSync(refresh: () => Promise<void>): Promise<void> {
-  await listen("reminders-changed", () => void refresh());
+/** Run `refresh` now and whenever `eventName` is sent from the Rust side. */
+export async function keepInSync(eventName: string, refresh: () => void | Promise<void>): Promise<void> {
+  await listen(eventName, () => void refresh());
   // Also refresh when the window is shown again, in case it missed anything.
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) void refresh();
@@ -74,4 +106,12 @@ export function byId<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
   if (!node) throw new Error(`Missing element #${id}`);
   return node as T;
+}
+
+/** Follow the system's light/dark setting. */
+export function followColorScheme(): void {
+  const query = window.matchMedia("(prefers-color-scheme: dark)");
+  const apply = () => (document.documentElement.dataset.colorScheme = query.matches ? "dark" : "light");
+  query.addEventListener("change", apply);
+  apply();
 }

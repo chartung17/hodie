@@ -2,7 +2,10 @@
 // It stays on top of other windows. Minimizing or closing it doesn't dismiss
 // or snooze anything; it pops up again when something new comes due.
 
-import { byId, call, el, formatTime, keepInSync, showAt, type Reminder } from "./shared";
+import "./styles.css";
+import { byId, call, el, followColorScheme, keepInSync, type DueReminder } from "./shared";
+
+followColorScheme();
 
 const list = byId<HTMLUListElement>("list");
 const empty = byId<HTMLParagraphElement>("empty");
@@ -20,14 +23,58 @@ const SNOOZE_OPTIONS: [string, number][] = [
   ["1 day", 1440],
 ];
 
-function render(reminders: Reminder[]): void {
+const MINUTE = 60_000;
+const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const dateFormat = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" });
+
+/** "Today", "Tomorrow", "Yesterday" or e.g. "Sat, Nov 28". */
+function dayName(date: Date): string {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const day = new Date(date);
+  day.setHours(0, 0, 0, 0);
+  const diff = Math.round((day.getTime() - today.getTime()) / (24 * 60 * MINUTE));
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Tomorrow";
+  if (diff === -1) return "Yesterday";
+  return dateFormat.format(date);
+}
+
+/** e.g. "in 15 min", "started 2 hr ago", "now". */
+function relative(ms: number): string {
+  const diff = ms - Date.now();
+  const abs = Math.abs(diff);
+  if (abs < MINUTE) return "now";
+  let amount: string;
+  if (abs < 60 * MINUTE) amount = `${Math.round(abs / MINUTE)} min`;
+  else if (abs < 24 * 60 * MINUTE) amount = `${Math.round(abs / (60 * MINUTE))} hr`;
+  else {
+    const days = Math.round(abs / (24 * 60 * MINUTE));
+    amount = `${days} ${days === 1 ? "day" : "days"}`;
+  }
+  return diff > 0 ? `in ${amount}` : `started ${amount} ago`;
+}
+
+function whenText(r: DueReminder): string {
+  if (r.allDay) {
+    const [y, m, d] = r.date.split("-").map(Number);
+    return `${dayName(new Date(y, m - 1, d))} (all day)`;
+  }
+  const start = new Date(r.startsAt);
+  return `${dayName(start)}, ${timeFormat.format(start)} · ${relative(r.startsAt)}`;
+}
+
+let current: DueReminder[] = [];
+
+function render(): void {
   list.replaceChildren(
-    ...reminders.map((r) => {
+    ...current.map((r) => {
       const item = el("li", "reminder");
       const text = el("div", "reminder-text");
+      const isPast = !r.allDay && r.startsAt <= Date.now();
       text.append(
         el("span", "reminder-title", r.title),
-        el("span", "reminder-time", formatTime(showAt(r))),
+        el("span", isPast ? "reminder-time due" : "reminder-time", whenText(r)),
       );
 
       const actions = el("div", "reminder-actions");
@@ -38,7 +85,7 @@ function render(reminders: Reminder[]): void {
         option.value = String(minutes);
         snoozeFor.append(option);
       }
-      const snooze = el("button", "secondary", "Snooze");
+      const snooze = el("button", undefined, "Snooze");
       snooze.addEventListener("click", () => {
         void call(error, "snooze_reminder", { id: r.id, minutes: Number(snoozeFor.value) });
       });
@@ -52,19 +99,24 @@ function render(reminders: Reminder[]): void {
       return item;
     }),
   );
-  empty.hidden = reminders.length > 0;
-  dismissAll.hidden = reminders.length < 2;
-  document.title =
-    reminders.length > 0 ? `Hodie — ${reminders.length} reminder(s)` : "Hodie — Reminders";
+  empty.hidden = current.length > 0;
+  dismissAll.hidden = current.length < 2;
+  document.title = current.length > 0 ? `Hodie — ${current.length} reminder(s)` : "Hodie — Reminders";
 }
 
 async function refresh(): Promise<void> {
-  const reminders = await call<Reminder[]>(error, "due_reminders");
-  if (reminders) render(reminders);
+  const reminders = await call<DueReminder[]>(error, "due_reminders");
+  if (reminders) {
+    current = reminders;
+    render();
+  }
 }
 
 dismissAll.addEventListener("click", () => {
   void call(error, "dismiss_all_reminders");
 });
 
-void keepInSync(refresh);
+// Keep "in 15 min" / "started 5 min ago" up to date.
+setInterval(render, 30_000);
+
+void keepInSync("reminders-changed", refresh);

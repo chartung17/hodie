@@ -1,12 +1,16 @@
 //! Hodie's app shell: windows, the system tray, plugins, the commands the
 //! frontend can call, and the background loop that checks for due reminders.
 
+mod calendar;
 mod reminders;
+mod store;
 
-use reminders::{now_ms, Millis, Reminder, ReminderStore};
+use calendar::{EventDetails, EventInput, Millis, Occurrence, now_ms};
+use reminders::DueReminder;
 use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
+use store::CalendarStore;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
@@ -23,11 +27,12 @@ const CHECK_INTERVAL: Duration = Duration::from_secs(15);
 /// Passed to Hodie when it's launched at login, so it starts hidden in the tray.
 const AUTOSTART_FLAG: &str = "--autostart";
 
-/// Event sent to the windows whenever reminders change, so they refresh.
+/// Events sent to the windows so they refresh.
 const REMINDERS_CHANGED: &str = "reminders-changed";
+const CALENDAR_CHANGED: &str = "calendar-changed";
 
 struct AppState {
-    store: Mutex<ReminderStore>,
+    store: Mutex<CalendarStore>,
     /// Ids of the reminders that were due at the last check. Used to pop up
     /// the reminders window only when something *new* comes due, so a window
     /// you've minimized stays minimized until there's a new reminder.
@@ -35,7 +40,7 @@ struct AppState {
 }
 
 impl AppState {
-    fn store(&self) -> MutexGuard<'_, ReminderStore> {
+    fn store(&self) -> MutexGuard<'_, CalendarStore> {
         // A poisoned lock means some other code panicked while holding it;
         // the data itself is still usable, so carry on with it.
         self.store.lock().unwrap_or_else(|e| e.into_inner())
@@ -69,12 +74,19 @@ fn compare_due(last: &HashSet<String>, now: &HashSet<String>) -> CheckOutcome {
     CheckOutcome { changed, pop_up, hide: changed && now.is_empty() }
 }
 
-/// See what's due, update the windows, and pop up the reminders window if
-/// anything newly came due. Runs every `CHECK_INTERVAL` and after every change.
+/// Record reminders whose time has come, update the windows, and pop up the
+/// reminders window if anything newly came due. Runs every `CHECK_INTERVAL`
+/// and after every change.
 fn check_reminders(app: &AppHandle) {
     let state = app.state::<AppState>();
-    let due_now: HashSet<String> =
-        state.store().due(now_ms()).into_iter().map(|r| r.id).collect();
+    let now = now_ms();
+    let due_now: HashSet<String> = {
+        let mut store = state.store();
+        if let Err(err) = store.check_reminders(now) {
+            eprintln!("Hodie: {err}");
+        }
+        store.due(now).into_iter().map(|r| r.id).collect()
+    };
 
     let outcome = {
         let mut last = state.due_at_last_check.lock().unwrap_or_else(|e| e.into_inner());
@@ -96,7 +108,13 @@ fn check_reminders(app: &AppHandle) {
     }
 }
 
-/// Call after any change to the reminders.
+/// Call after any change to events.
+fn calendar_changed(app: &AppHandle) {
+    let _ = app.emit(CALENDAR_CHANGED, ());
+    reminders_changed(app);
+}
+
+/// Call after any change to reminders.
 fn reminders_changed(app: &AppHandle) {
     let _ = app.emit(REMINDERS_CHANGED, ());
     check_reminders(app);
@@ -104,35 +122,76 @@ fn reminders_changed(app: &AppHandle) {
 
 // ---- Commands the frontend can call -------------------------------------
 
-/// All reminders that haven't been dismissed, soonest first.
+/// Every occurrence that overlaps the span from `start` to `end`.
 #[tauri::command]
-fn list_reminders(state: State<'_, AppState>) -> Vec<Reminder> {
-    state.store().active()
+fn list_occurrences(state: State<'_, AppState>, start: Millis, end: Millis) -> Vec<Occurrence> {
+    state.store().occurrences(start, end)
+}
+
+#[tauri::command]
+fn get_event(state: State<'_, AppState>, id: String) -> Result<EventDetails, String> {
+    state.store().details(&id)
+}
+
+#[tauri::command]
+fn create_event(app: AppHandle, state: State<'_, AppState>, input: EventInput) -> Result<EventDetails, String> {
+    let details = state.store().create_event(&input, &calendar::system_time_zone(), now_ms())?;
+    calendar_changed(&app);
+    Ok(details)
+}
+
+/// Change an event (all occurrences, if it repeats). `from_occurrence` is
+/// the original start of the occurrence it was opened from, if any.
+#[tauri::command]
+fn update_event(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    input: EventInput,
+    from_occurrence: Option<String>,
+) -> Result<EventDetails, String> {
+    let details = state.store().update_event(&id, &input, from_occurrence.as_deref(), now_ms())?;
+    calendar_changed(&app);
+    Ok(details)
+}
+
+/// Change just one occurrence of a repeating event.
+#[tauri::command]
+fn update_occurrence(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    series_id: String,
+    original_start: String,
+    input: EventInput,
+) -> Result<EventDetails, String> {
+    let details = state.store().update_occurrence(&series_id, &original_start, &input, now_ms())?;
+    calendar_changed(&app);
+    Ok(details)
+}
+
+#[tauri::command]
+fn delete_event(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.store().delete_event(&id)?;
+    calendar_changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn delete_occurrence(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    series_id: String,
+    original_start: String,
+) -> Result<(), String> {
+    state.store().delete_occurrence(&series_id, &original_start)?;
+    calendar_changed(&app);
+    Ok(())
 }
 
 /// Reminders that are due right now, oldest first.
 #[tauri::command]
-fn due_reminders(state: State<'_, AppState>) -> Vec<Reminder> {
+fn due_reminders(state: State<'_, AppState>) -> Vec<DueReminder> {
     state.store().due(now_ms())
-}
-
-#[tauri::command]
-fn add_reminder(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    title: String,
-    remind_at: Millis,
-) -> Result<Reminder, String> {
-    let reminder = state.store().add(&title, remind_at)?;
-    reminders_changed(&app);
-    Ok(reminder)
-}
-
-#[tauri::command]
-fn delete_reminder(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<(), String> {
-    state.store().delete(&id)?;
-    reminders_changed(&app);
-    Ok(())
 }
 
 #[tauri::command]
@@ -150,12 +209,7 @@ fn dismiss_all_reminders(app: AppHandle, state: State<'_, AppState>) -> Result<(
 }
 
 #[tauri::command]
-fn snooze_reminder(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    id: String,
-    minutes: u32,
-) -> Result<(), String> {
+fn snooze_reminder(app: AppHandle, state: State<'_, AppState>, id: String, minutes: u32) -> Result<(), String> {
     state.store().snooze(&id, minutes, now_ms())?;
     reminders_changed(&app);
     Ok(())
@@ -216,7 +270,7 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
             app.manage(AppState {
-                store: Mutex::new(ReminderStore::load(data_dir.join("reminders.json"))),
+                store: Mutex::new(CalendarStore::load(&data_dir, now_ms())),
                 due_at_last_check: Mutex::new(HashSet::new()),
             });
 
@@ -247,10 +301,14 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            list_reminders,
+            list_occurrences,
+            get_event,
+            create_event,
+            update_event,
+            update_occurrence,
+            delete_event,
+            delete_occurrence,
             due_reminders,
-            add_reminder,
-            delete_reminder,
             dismiss_reminder,
             dismiss_all_reminders,
             snooze_reminder,
