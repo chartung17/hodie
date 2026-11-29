@@ -1,0 +1,21 @@
+# Normalize line endings: store text files with LF in the repository and
+# check them out with LF on every platform, so builds behave the same on
+# Windows, macOS and Linux (and shell scripts don't break with CRLF).
+* text=auto eol=lf
+
+# Windows-only scripts need CRLF to run correctly.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary files: never touch line endings or try to diff them as text.
+*.png  binary
+*.ico  binary
+*.icns binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.ttf  binary
