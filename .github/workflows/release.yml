@@ -1,0 +1,85 @@
+# Builds installers for Windows, macOS and Linux and attaches them to a draft
+# GitHub Release.
+#
+# To release: set the version in src-tauri/tauri.conf.json (and package.json /
+# src-tauri/Cargo.toml), merge to main, then tag that commit and push the tag:
+#   git tag v0.1.0
+#   git push origin v0.1.0
+# When the builds finish, review the draft release on GitHub and publish it.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  # Also allow running it by hand from the Actions tab (builds only, no release).
+  workflow_dispatch:
+
+jobs:
+  build:
+    permissions:
+      contents: write # needed to create the release and upload installers
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest # Apple Silicon Macs
+            args: --target aarch64-apple-darwin
+          - platform: macos-latest # Intel Macs
+            args: --target x86_64-apple-darwin
+          - platform: ubuntu-22.04
+            args: ""
+          - platform: windows-latest
+            args: ""
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          # Both Mac targets are built on the same kind of runner.
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build installers
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          # Only create a release when triggered by a version tag. (When run by
+          # hand these are empty, which tells the action to build only.)
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          releaseName: ${{ github.ref_type == 'tag' && format('Hodie {0}', github.ref_name) || '' }}
+          releaseBody: |
+            Download the installer for your system below.
+
+            These builds aren't code-signed yet, so Windows and macOS will warn
+            you before installing:
+            - **Windows:** on the "Windows protected your PC" screen, click
+              **More info**, then **Run anyway**.
+            - **macOS:** if macOS says the app can't be opened, go to
+              **System Settings → Privacy & Security** and click **Open Anyway**.
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}
+          # Auto-updates aren't set up yet (they need a signing key).
+          uploadUpdaterJson: false
+          # When run by hand, keep the installers as downloadable workflow artifacts.
+          uploadWorkflowArtifacts: ${{ github.ref_type != 'tag' }}

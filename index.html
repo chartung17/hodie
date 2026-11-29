@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hodie</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+
+  <body>
+    <main class="page">
+      <header>
+        <h1>Hodie</h1>
+        <p class="muted">
+          Early preview: reminders only for now. The calendar is coming.
+        </p>
+      </header>
+
+      <section class="card">
+        <h2>New reminder</h2>
+        <form id="add-form" class="add-form">
+          <label>
+            What
+            <input id="title" type="text" required maxlength="200"
+                   placeholder="e.g. Take out the trash" autocomplete="off" />
+          </label>
+          <label>
+            When
+            <input id="when" type="datetime-local" required />
+          </label>
+          <button type="submit" class="primary">Add reminder</button>
+        </form>
+        <p id="error" class="error" hidden></p>
+      </section>
+
+      <section class="card">
+        <h2>Reminders</h2>
+        <ul id="list" class="reminder-list"></ul>
+        <p id="empty" class="muted" hidden>No reminders yet.</p>
+      </section>
+
+      <section class="card">
+        <h2>Settings</h2>
+        <label class="checkbox">
+          <input id="autostart" type="checkbox" />
+          Start Hodie when I log in
+        </label>
+        <p class="muted small">
+          Closing this window keeps Hodie running in the system tray, so your
+          reminders still appear. To quit, right-click the tray icon.
+        </p>
+      </section>
+    </main>
+  </body>
+</html>
