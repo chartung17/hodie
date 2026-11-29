@@ -2,7 +2,8 @@
 // dialogs for adding, editing and deleting calendars.
 
 import { invoke } from "@tauri-apps/api/core";
-import { calendars, fillCalendarSelect, onCalendarsChanged, PALETTE, type CalendarInfo } from "./calendars";
+import { calendars, fillCalendarSelect, isWritable, onCalendarsChanged, PALETTE, type CalendarInfo } from "./calendars";
+import { googleStatus, loadGoogleCalendars } from "./google";
 import { byId, el } from "./shared";
 
 const list = byId<HTMLUListElement>("calendar-list");
@@ -15,6 +16,13 @@ const nameInput = byId<HTMLInputElement>("cal-name");
 const colorsBox = byId<HTMLDivElement>("cal-colors");
 const errorEl = byId<HTMLParagraphElement>("calendar-error");
 const deleteButton = byId<HTMLButtonElement>("cal-delete");
+const googleField = byId<HTMLLabelElement>("cal-google-field");
+const googleSelect = byId<HTMLSelectElement>("cal-google");
+const googleNote = byId<HTMLParagraphElement>("cal-google-note");
+const NOT_SYNCED = "";
+const NEW_GOOGLE = "__new__";
+/** The Google calendar the dialog started with, to see if it changed. */
+let initialGoogle = NOT_SYNCED;
 
 const deleteDialog = byId<HTMLDialogElement>("delete-calendar");
 const deleteHeading = byId<HTMLHeadingElement>("delete-calendar-heading");
@@ -48,6 +56,14 @@ function renderList(): void {
         });
       });
       label.append(box, el("span", "calendar-name", c.name));
+      if (c.google) {
+        const failed = !!c.google.lastError;
+        const badge = el("span", failed ? "calendar-sync error" : "calendar-sync", failed ? "⚠" : "↻");
+        badge.title = failed
+          ? `Sync problem: ${c.google.lastError}`
+          : `Synced with Google Calendar "${c.google.name}"${c.google.readOnly ? " (view only)" : ""}`;
+        label.append(badge);
+      }
 
       const edit = el("button", "icon", "✎");
       edit.type = "button";
@@ -127,19 +143,85 @@ function openEditor(calendar: CalendarInfo | null): void {
   customLabel.style.background = customRadio.checked ? custom.value : "";
   deleteButton.hidden = !calendar || calendars().length <= 1;
   errorEl.hidden = true;
+  void fillGoogleChoices(calendar);
   dialog.showModal();
   nameInput.focus();
 }
+
+/** The "Sync with Google Calendar" menu (only shown when signed in). */
+async function fillGoogleChoices(calendar: CalendarInfo | null): Promise<void> {
+  initialGoogle = calendar?.google?.calendarId ?? NOT_SYNCED;
+  googleNote.hidden = true;
+  googleField.hidden = !googleStatus().account;
+  if (googleField.hidden) return;
+
+  const option = (value: string, label: string) => {
+    const o = el("option", undefined, label);
+    o.value = value;
+    return o;
+  };
+  const current = calendar?.google;
+  googleSelect.replaceChildren(option(NOT_SYNCED, "Not synced"), ...(current ? [option(current.calendarId, current.name)] : []));
+  googleSelect.value = initialGoogle;
+  // A view-only Google calendar can only be disconnected, not switched.
+  if (current?.readOnly) {
+    showGoogleNote("This is a Google calendar you can only view.");
+    return;
+  }
+  const loading = option("", "Loading Google calendars…");
+  loading.disabled = true;
+  googleSelect.append(loading);
+  try {
+    const choices = await loadGoogleCalendars();
+    loading.remove();
+    for (const c of choices) {
+      const free = !c.linkedTo || c.linkedTo === calendar?.id;
+      if (!c.readOnly && free && c.id !== current?.calendarId) {
+        googleSelect.append(option(c.id, c.primary ? `${c.name} (main calendar)` : c.name));
+      }
+    }
+    googleSelect.append(option(NEW_GOOGLE, "A new Google calendar with this name"));
+    googleSelect.value = initialGoogle;
+  } catch (err) {
+    loading.remove();
+    showGoogleNote(`Couldn't load your Google calendars: ${err}`);
+  }
+}
+
+function showGoogleNote(text: string): void {
+  googleNote.textContent = text;
+  googleNote.hidden = false;
+}
+
+googleSelect.addEventListener("change", () => {
+  if (googleSelect.value === NOT_SYNCED && initialGoogle !== NOT_SYNCED) {
+    showGoogleNote("Its events stay in Hodie, but stop syncing with Google.");
+  } else if (googleSelect.value !== NOT_SYNCED && googleSelect.value !== initialGoogle) {
+    showGoogleNote("Events in Hodie and on Google will be merged: each side gets the other's events.");
+  } else {
+    googleNote.hidden = true;
+  }
+});
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const name = nameInput.value.trim();
   if (!name) return showError(errorEl, "Please give the calendar a name.");
   try {
+    let id: string;
     if (editing) {
       await invoke("update_calendar", { id: editing.id, name, color: chosenColor(), visible: editing.visible });
+      id = editing.id;
     } else {
-      await invoke("create_calendar", { name, color: chosenColor() });
+      id = (await invoke<CalendarInfo>("create_calendar", { name, color: chosenColor() })).id;
+    }
+    const chosen = googleField.hidden ? initialGoogle : googleSelect.value;
+    if (chosen !== initialGoogle) {
+      await invoke("set_calendar_google", {
+        calendarId: id,
+        googleId: chosen === NOT_SYNCED || chosen === NEW_GOOGLE ? null : chosen,
+        createNew: chosen === NEW_GOOGLE,
+      });
     }
     dialog.close();
   } catch (err) {
@@ -155,7 +237,7 @@ deleteButton.addEventListener("click", () => {
   if (!editing) return;
   const target = editing;
   deleteHeading.textContent = `Delete "${target.name}"`;
-  fillCalendarSelect(moveTo);
+  fillCalendarSelect(moveTo, [], isWritable);
   // Can't move events into the calendar being deleted.
   moveTo.querySelector(`option[value="${CSS.escape(target.id)}"]`)?.remove();
   deleteError.hidden = true;

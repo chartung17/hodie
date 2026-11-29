@@ -29,6 +29,11 @@
           <legend>Color</legend>
           <div id="cal-colors" class="color-picker"></div>
         </fieldset>
+        <label class="field" id="cal-google-field" hidden>
+          Sync with Google Calendar
+          <select id="cal-google"></select>
+        </label>
+        <p id="cal-google-note" class="muted small" hidden></p>
         <p id="calendar-error" class="error" hidden></p>
         <div class="actions">
           <button type="button" id="cal-delete" class="danger">Delete</button>
@@ -153,6 +158,22 @@
       </form>
     </dialog>
 
+    <!-- Adding Google calendars to Hodie -->
+    <dialog id="google-add" class="dialog small">
+      <h2>Add Google calendars</h2>
+      <p class="muted small">
+        Each one you choose becomes a calendar in Hodie that stays in sync
+        with Google, both ways.
+      </p>
+      <div id="google-add-list" class="google-list"></div>
+      <p id="google-add-error" class="error" hidden></p>
+      <div class="actions">
+        <span class="spacer"></span>
+        <button type="button" id="google-add-cancel">Cancel</button>
+        <button type="button" id="google-add-confirm" class="primary">Add</button>
+      </div>
+    </dialog>
+
     <!-- Questions like "only this occurrence, or all of them?" -->
     <dialog id="ask" class="dialog small">
       <h2 id="ask-title"></h2>
@@ -171,6 +192,9 @@
         Closing the window keeps Hodie running in the system tray, so your
         reminders still appear. To quit, right-click the tray icon.
       </p>
+
+      <h3 class="section">Google Calendar</h3>
+      <div id="google-box" class="google-box"></div>
 
       <h3 class="section">Import and export</h3>
       <p class="muted small">

@@ -2,8 +2,8 @@
 //! have been checked. Stored as one JSON file in the app data folder.
 
 use crate::calendar::{
-    self, CalendarInfo, Event, EventDetails, EventInput, MINUTE_MS, Millis, Occurrence, local_to_utc, parse_local,
-    utc_from_ms, validate_calendar,
+    self, CalendarInfo, Event, EventDetails, EventInput, GoogleLink, MINUTE_MS, Millis, Occurrence, local_to_utc,
+    parse_local, utc_from_ms, validate_calendar,
 };
 use crate::ics;
 use crate::reminders::{self, DueReminder, Found, MAX_SNOOZE_MINUTES, ReminderInstance};
@@ -43,16 +43,29 @@ pub struct ImportSummary {
     pub calendar_id: String,
 }
 
+/// An event deleted in Hodie that still has to be deleted on Google.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PendingDeletion {
+    pub google_calendar_id: String,
+    pub google_event_id: String,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct StoreData {
-    version: u32,
+pub(crate) struct StoreData {
+    pub version: u32,
     /// Reminders due up to this time have already been recorded.
-    checked_until: Millis,
+    pub checked_until: Millis,
     #[serde(default)]
-    calendars: Vec<CalendarInfo>,
-    events: Vec<Event>,
-    reminders: Vec<ReminderInstance>,
+    pub calendars: Vec<CalendarInfo>,
+    pub events: Vec<Event>,
+    pub reminders: Vec<ReminderInstance>,
+    /// The Google account Hodie is signed in to, if any.
+    #[serde(default)]
+    pub google_account: Option<String>,
+    #[serde(default)]
+    pub pending_deletions: Vec<PendingDeletion>,
 }
 
 pub struct CalendarStore {
@@ -188,6 +201,7 @@ impl CalendarStore {
             .unwrap_or(Tz::UTC);
         let v = input.validate(tz)?;
         let calendar_id = self.calendar_or_first(input.calendar_id.as_deref())?;
+        self.check_writable(&calendar_id)?;
         let event = Event {
             id: new_id(),
             title: v.title,
@@ -203,6 +217,9 @@ impl CalendarStore {
             original_start: None,
             uid: None,
             calendar_id,
+            dirty: true,
+            changed_at: now,
+            ..Default::default()
         };
         let details = event.details();
         let id = event.id.clone();
@@ -231,6 +248,14 @@ impl CalendarStore {
             Some(cal) => self.calendar(cal).map(|c| c.id.clone()).ok_or("That calendar no longer exists.")?,
             None => old.calendar_id.clone(),
         };
+        self.check_writable(&old.calendar_id)?;
+        self.check_writable(&calendar_id)?;
+        // Moving to another calendar: on Google that means deleting it from
+        // the old calendar and adding it to the new one.
+        let moved = calendar_id != old.calendar_id;
+        if moved {
+            self.queue_remote_delete(&old);
+        }
 
         // Work out the new series start, and how far everything shifted.
         let (start, shift) = match (from_occurrence, &old.recurrence, &v.recurrence) {
@@ -251,6 +276,11 @@ impl CalendarStore {
         event.reminders = v.reminders;
         event.recurrence = v.recurrence;
         event.calendar_id = calendar_id.clone();
+        event.dirty = true;
+        event.changed_at = now;
+        if moved {
+            event.google_id = None;
+        }
         if event.recurrence.is_some() {
             for d in &mut event.exdates {
                 *d += shift;
@@ -266,6 +296,11 @@ impl CalendarStore {
         for exception in self.data.events.iter_mut().filter(|e| e.series_id.as_deref() == Some(id)) {
             // Changed occurrences stay in the same calendar as their event.
             exception.calendar_id = calendar_id.clone();
+            exception.dirty = true;
+            exception.changed_at = now;
+            if moved || !still_repeats {
+                exception.google_id = None;
+            }
             if still_repeats {
                 exception.original_start = exception.original_start.map(|s| s + shift);
             } else {
@@ -291,6 +326,7 @@ impl CalendarStore {
         if series.recurrence.is_none() {
             return Err("That event doesn't repeat.".into());
         }
+        self.check_writable(&series.calendar_id)?;
         let mut single = input.clone();
         single.recurrence = None;
         let v = single.validate(series.tz())?;
@@ -319,6 +355,10 @@ impl CalendarStore {
             original_start: Some(original),
             uid: None,
             calendar_id: series.calendar_id.clone(),
+            // Keep Google's id for this occurrence if it already has one.
+            google_id: existing.and_then(|i| self.data.events[i].google_id.clone()),
+            dirty: true,
+            changed_at: now,
         };
         let details = event.details();
         match existing {
@@ -332,14 +372,21 @@ impl CalendarStore {
 
     /// Delete an event. Deleting a repeating event deletes all its
     /// occurrences, including ones changed individually.
-    pub fn delete_event(&mut self, id: &str) -> Result<(), String> {
+    pub fn delete_event(&mut self, id: &str, now: Millis) -> Result<(), String> {
         let event = self.event(id)?.clone();
+        self.check_writable(&event.calendar_id)?;
+        // On Google, deleting a repeating event deletes its changed
+        // occurrences too, so only the event itself needs deleting there.
+        self.queue_remote_delete(&event);
         // A changed single occurrence: also make sure the series doesn't
         // show the original occurrence again.
         if let (Some(series_id), Some(original)) = (&event.series_id, event.original_start)
             && let Ok(i) = self.index_of(series_id)
         {
-            self.data.events[i].exdates.push(original);
+            let series = &mut self.data.events[i];
+            series.exdates.push(original);
+            series.dirty = true;
+            series.changed_at = now;
         }
         let removed: HashSet<String> = self
             .data
@@ -354,19 +401,27 @@ impl CalendarStore {
     }
 
     /// Delete one occurrence of a repeating event.
-    pub fn delete_occurrence(&mut self, series_id: &str, original_start: &str) -> Result<(), String> {
+    pub fn delete_occurrence(&mut self, series_id: &str, original_start: &str, now: Millis) -> Result<(), String> {
         let original = parse_local(original_start)?;
         let i = self.index_of(series_id)?;
-        if !self.data.events[i].exdates.contains(&original) {
-            self.data.events[i].exdates.push(original);
+        self.check_writable(&self.data.events[i].calendar_id.clone())?;
+        let series = &mut self.data.events[i];
+        if !series.exdates.contains(&original) {
+            series.exdates.push(original);
         }
-        let removed: HashSet<String> = self
+        series.dirty = true;
+        series.changed_at = now;
+        let removed_events: Vec<Event> = self
             .data
             .events
             .iter()
             .filter(|e| e.series_id.as_deref() == Some(series_id) && e.original_start == Some(original))
-            .map(|e| e.id.clone())
+            .cloned()
             .collect();
+        for e in &removed_events {
+            self.queue_remote_delete(e);
+        }
+        let removed: HashSet<String> = removed_events.into_iter().map(|e| e.id).collect();
         self.data.events.retain(|e| !removed.contains(&e.id));
         self.data
             .reminders
@@ -402,6 +457,7 @@ impl CalendarStore {
                 self.add_calendar(&name, &color)?.id
             }
         };
+        self.check_writable(&target)?;
         let mut summary = ImportSummary {
             skipped: parsed.skipped,
             warnings: parsed.warnings,
@@ -420,14 +476,18 @@ impl CalendarStore {
                 continue;
             }
             let mut event = imported.event;
-            let existing = event
-                .uid
-                .as_deref()
-                .and_then(|uid| self.data.events.iter().position(|e| e.series_id.is_none() && e.uid() == uid));
+            event.dirty = true;
+            event.changed_at = now;
+            let existing = event.uid.as_deref().and_then(|uid| {
+                self.data.events.iter().position(|e| {
+                    e.series_id.is_none() && e.uid() == uid && self.check_writable(&e.calendar_id).is_ok()
+                })
+            });
             match existing {
                 Some(i) => {
                     event.id = self.data.events[i].id.clone();
                     event.calendar_id = self.data.events[i].calendar_id.clone();
+                    event.google_id = self.data.events[i].google_id.clone();
                     changed_ids.push(event.id.clone());
                     self.data.events[i] = event;
                     summary.updated += 1;
@@ -452,6 +512,8 @@ impl CalendarStore {
                     .map(|e| (e.id.clone(), e.tz(), e.calendar_id.clone()))
             });
             let mut event = imported.event;
+            event.dirty = true;
+            event.changed_at = now;
             // It belongs to the repeating event now, not to its UID.
             event.uid = None;
 
@@ -483,12 +545,15 @@ impl CalendarStore {
             if imported.cancelled {
                 // A cancelled occurrence: delete it from the series.
                 if let Some(i) = existing {
-                    self.data.events.remove(i);
+                    let removed = self.data.events.remove(i);
+                    self.queue_remote_delete(&removed);
                 }
                 if let Ok(i) = self.index_of(&series_id)
                     && !self.data.events[i].exdates.contains(&original)
                 {
                     self.data.events[i].exdates.push(original);
+                    self.data.events[i].dirty = true;
+                    self.data.events[i].changed_at = now;
                 }
                 summary.updated += 1;
                 continue;
@@ -499,6 +564,7 @@ impl CalendarStore {
             match existing {
                 Some(i) => {
                     event.id = self.data.events[i].id.clone();
+                    event.google_id = self.data.events[i].google_id.clone();
                     changed_ids.push(event.id.clone());
                     self.data.events[i] = event;
                     summary.updated += 1;
@@ -579,11 +645,19 @@ impl CalendarStore {
         if self.data.calendars.len() <= 1 {
             return Err("Hodie needs at least one calendar.".into());
         }
+        // Deleting a calendar in Hodie never deletes anything on Google.
+        if let Some(link) = self.calendar(id).and_then(|c| c.google.clone()) {
+            self.data.pending_deletions.retain(|d| d.google_calendar_id != link.calendar_id);
+        }
         match move_to {
             Some(target) if target != id => {
                 self.calendar(target).ok_or("That calendar no longer exists.")?;
+                self.check_writable(target)?;
                 for e in self.data.events.iter_mut().filter(|e| e.calendar_id == id) {
                     e.calendar_id = target.to_string();
+                    // New to the target calendar (and to its Google calendar).
+                    e.google_id = None;
+                    e.dirty = true;
                 }
             }
             Some(_) => return Err("Choose a different calendar to move the events to.".into()),
@@ -654,6 +728,101 @@ impl CalendarStore {
 
     // ---- Helpers -------------------------------------------------------------
 
+    /// Refuse changes to a Google calendar that can only be viewed.
+    fn check_writable(&self, calendar_id: &str) -> Result<(), String> {
+        match self.calendar(calendar_id) {
+            Some(c) if c.google.as_ref().is_some_and(|g| g.read_only) => Err(format!(
+                "\"{}\" is a Google calendar you can only view, so its events can't be changed in Hodie.",
+                c.name
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    /// If `event` exists on Google, remember to delete it there.
+    fn queue_remote_delete(&mut self, event: &Event) {
+        let Some(google_id) = &event.google_id else { return };
+        let Some(link) = self.calendar(&event.calendar_id).and_then(|c| c.google.as_ref()) else { return };
+        let deletion =
+            PendingDeletion { google_calendar_id: link.calendar_id.clone(), google_event_id: google_id.clone() };
+        if !self.data.pending_deletions.contains(&deletion) {
+            self.data.pending_deletions.push(deletion);
+        }
+    }
+
+    // ---- For the Google sync -------------------------------------------------
+
+    pub(crate) fn data(&self) -> &StoreData {
+        &self.data
+    }
+
+    pub(crate) fn data_mut(&mut self) -> &mut StoreData {
+        &mut self.data
+    }
+
+    /// Save after the sync changed things.
+    pub(crate) fn persist(&mut self) -> Result<(), String> {
+        self.save()
+    }
+
+    pub(crate) fn link_mut(&mut self, calendar_id: &str) -> Option<&mut GoogleLink> {
+        self.data.calendars.iter_mut().find(|c| c.id == calendar_id).and_then(|c| c.google.as_mut())
+    }
+
+    /// Connect a Hodie calendar to a Google calendar (or disconnect it, for
+    /// `None`). Disconnecting keeps the events in Hodie as ordinary events.
+    pub fn set_google_link(&mut self, calendar_id: &str, link: Option<GoogleLink>) -> Result<(), String> {
+        let calendar = self
+            .data
+            .calendars
+            .iter_mut()
+            .find(|c| c.id == calendar_id)
+            .ok_or("That calendar no longer exists.")?;
+        let old = std::mem::replace(&mut calendar.google, link.clone());
+        if let Some(old) = old
+            && link.as_ref().map(|l| &l.calendar_id) != Some(&old.calendar_id)
+        {
+            self.data.pending_deletions.retain(|d| d.google_calendar_id != old.calendar_id);
+            for e in self.data.events.iter_mut().filter(|e| e.calendar_id == calendar_id) {
+                e.google_id = None;
+                e.dirty = true;
+            }
+        }
+        self.save()
+    }
+
+    /// Add a calendar synced with a Google calendar.
+    pub fn create_linked_calendar(&mut self, name: &str, color: &str, link: GoogleLink) -> Result<CalendarInfo, String> {
+        let color = if validate_calendar("x", color).is_ok() { color.to_string() } else { self.next_color() };
+        let name: String = name.chars().take(calendar::MAX_CALENDAR_NAME_CHARS).collect();
+        let mut calendar = self.add_calendar(if name.trim().is_empty() { "Google" } else { &name }, &color)?;
+        calendar.google = Some(link.clone());
+        if let Some(c) = self.data.calendars.iter_mut().find(|c| c.id == calendar.id) {
+            c.google = Some(link);
+        }
+        self.save()?;
+        Ok(calendar)
+    }
+
+    pub fn google_account(&self) -> Option<String> {
+        self.data.google_account.clone()
+    }
+
+    /// Remember the signed-in account, or forget it and disconnect every
+    /// calendar (for `None`).
+    pub fn set_google_account(&mut self, account: Option<String>) -> Result<(), String> {
+        if account.is_none() {
+            let linked: Vec<String> =
+                self.data.calendars.iter().filter(|c| c.google.is_some()).map(|c| c.id.clone()).collect();
+            for id in linked {
+                self.set_google_link(&id, None)?;
+            }
+            self.data.pending_deletions.clear();
+        }
+        self.data.google_account = account;
+        self.save()
+    }
+
     fn calendar(&self, id: &str) -> Option<&CalendarInfo> {
         self.data.calendars.iter().find(|c| c.id == id)
     }
@@ -668,7 +837,7 @@ impl CalendarStore {
 
     fn add_calendar(&mut self, name: &str, color: &str) -> Result<CalendarInfo, String> {
         let (name, color) = validate_calendar(name, color)?;
-        let calendar = CalendarInfo { id: new_id(), name, color, visible: true };
+        let calendar = CalendarInfo { id: new_id(), name, color, visible: true, google: None };
         self.data.calendars.push(calendar.clone());
         Ok(calendar)
     }
@@ -694,6 +863,7 @@ impl CalendarStore {
                 name: DEFAULT_CALENDAR_NAME.into(),
                 color: DEFAULT_CALENDAR_COLOR.into(),
                 visible: true,
+                google: None,
             });
             changed = true;
         }
@@ -739,7 +909,7 @@ impl CalendarStore {
 
     /// After an event is created or changed: if one of its reminders has
     /// already passed but the occurrence hasn't started, remind right away.
-    fn catch_up(&mut self, event_id: &str, now: Millis) {
+    pub(crate) fn catch_up(&mut self, event_id: &str, now: Millis) {
         let Ok(event) = self.event(event_id) else { return };
         let skip = self.replaced_starts(event_id);
         if let Some(found) = reminders::overdue_for_upcoming(event, &skip, now) {
@@ -829,6 +999,9 @@ impl CalendarStore {
                 original_start: None,
                 uid: None,
                 calendar_id: self.data.calendars.first().map(|c| c.id.clone()).unwrap_or_default(),
+                dirty: true,
+                changed_at: now,
+                ..Default::default()
             };
             let remind_at = local_to_utc(tz, start).timestamp_millis();
             if !old.dismissed && old.remind_at <= now {
@@ -849,7 +1022,15 @@ impl CalendarStore {
 }
 
 fn new_data(now: Millis) -> StoreData {
-    StoreData { version: STORE_VERSION, checked_until: now, calendars: Vec::new(), events: Vec::new(), reminders: Vec::new() }
+    StoreData {
+        version: STORE_VERSION,
+        checked_until: now,
+        calendars: Vec::new(),
+        events: Vec::new(),
+        reminders: Vec::new(),
+        google_account: None,
+        pending_deletions: Vec::new(),
+    }
 }
 
 /// Colors offered for calendars (and given to new ones in turn).
@@ -867,7 +1048,7 @@ pub const CALENDAR_COLORS: [&str; 10] = [
 ];
 
 /// A unique id: the current time plus a counter, in hex.
-fn new_id() -> String {
+pub(crate) fn new_id() -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     format!("{:x}-{:x}", calendar::now_ms(), COUNTER.fetch_add(1, Ordering::Relaxed))
 }
@@ -1040,7 +1221,7 @@ mod tests {
     fn delete_one_occurrence() {
         let mut store = CalendarStore::in_memory(0);
         let e = store.create_event(&timed("Daily", "2026-12-01T08:00", "2026-12-01T09:00", Some("FREQ=DAILY;COUNT=3"), &[]), TZ, 0).unwrap();
-        store.delete_occurrence(&e.id, "2026-12-02T08:00:00").unwrap();
+        store.delete_occurrence(&e.id, "2026-12-02T08:00:00", 0).unwrap();
         let left: Vec<String> = store.occurrences(at("2026-12-01T00:00"), at("2026-12-05T00:00")).into_iter().map(|o| o.original_start).collect();
         assert_eq!(left, ["2026-12-01T08:00:00", "2026-12-03T08:00:00"]);
     }
@@ -1065,7 +1246,7 @@ mod tests {
         assert_eq!(store.occurrences(at("2026-12-01T00:00"), at("2026-12-05T00:00")).len(), 3);
 
         // Deleting the whole series deletes the changed occurrence too.
-        store.delete_event(&e.id).unwrap();
+        store.delete_event(&e.id, 0).unwrap();
         assert!(store.occurrences(at("2026-12-01T00:00"), at("2026-12-05T00:00")).is_empty());
     }
 
@@ -1074,7 +1255,7 @@ mod tests {
         let mut store = CalendarStore::in_memory(0);
         let e = store.create_event(&timed("Daily", "2026-12-01T08:00", "2026-12-01T09:00", Some("FREQ=DAILY;COUNT=3"), &[]), TZ, 0).unwrap();
         let moved = store.update_occurrence(&e.id, "2026-12-02T08:00:00", &timed("Moved", "2026-12-02T10:00", "2026-12-02T11:00", None, &[]), 0).unwrap();
-        store.delete_event(&moved.id).unwrap();
+        store.delete_event(&moved.id, 0).unwrap();
         assert_eq!(store.occurrences(at("2026-12-01T00:00"), at("2026-12-05T00:00")).len(), 2);
     }
 
@@ -1082,7 +1263,7 @@ mod tests {
     fn editing_all_occurrences_from_a_later_one_shifts_the_series() {
         let mut store = CalendarStore::in_memory(0);
         let e = store.create_event(&timed("Daily", "2026-12-01T08:00", "2026-12-01T09:00", Some("FREQ=DAILY;COUNT=5"), &[]), TZ, 0).unwrap();
-        store.delete_occurrence(&e.id, "2026-12-04T08:00:00").unwrap();
+        store.delete_occurrence(&e.id, "2026-12-04T08:00:00", 0).unwrap();
         // Opened from the Dec 3 occurrence; moved from 8:00 to 9:30.
         let updated = store
             .update_event(&e.id, &timed("Daily", "2026-12-03T09:30", "2026-12-03T10:30", Some("FREQ=DAILY;COUNT=5"), &[]), Some("2026-12-03T08:00:00"), 0)
@@ -1101,7 +1282,7 @@ mod tests {
         let mut store = CalendarStore::in_memory(at("2026-12-01T07:00"));
         let e = store.create_event(&timed("Call", "2026-12-01T08:00", "2026-12-01T08:30", None, &[15]), TZ, at("2026-12-01T07:00")).unwrap();
         store.check_reminders(at("2026-12-01T07:45")).unwrap();
-        store.delete_event(&e.id).unwrap();
+        store.delete_event(&e.id, 0).unwrap();
         assert!(store.due(at("2026-12-01T07:45")).is_empty());
     }
 

@@ -39,7 +39,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libdbus-1-dev pkg-config
 
       - uses: actions/setup-node@v6
         with:
@@ -62,6 +62,9 @@ jobs:
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Built into the app for Google Calendar sync (see the README).
+          HODIE_GOOGLE_CLIENT_ID: ${{ secrets.HODIE_GOOGLE_CLIENT_ID }}
+          HODIE_GOOGLE_CLIENT_SECRET: ${{ secrets.HODIE_GOOGLE_CLIENT_SECRET }}
         with:
           # Only create a release when triggered by a version tag. (When run by
           # hand these are empty, which tells the action to build only.)

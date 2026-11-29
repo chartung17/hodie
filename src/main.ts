@@ -14,7 +14,8 @@ import "./styles.css";
 import { invoke } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { fillCalendarSelect, onCalendarsChanged, reloadCalendars, textColorFor } from "./calendars";
+import { fillCalendarSelect, isWritable, onCalendarsChanged, reloadCalendars, textColorFor } from "./calendars";
+import { initGoogle } from "./google";
 import { openExisting, openNew, type FormValues } from "./editor";
 import "./sidebar";
 import { localDate, localTime } from "./recurrence";
@@ -144,6 +145,8 @@ calendar.render();
 
 // Events and calendars change together (e.g. a calendar's color or
 // visibility), so refresh both.
+void initGoogle();
+
 void keepInSync("calendar-changed", async () => {
   await reloadCalendars();
   calendar.refetchEvents();
@@ -193,7 +196,7 @@ const NEW_CALENDAR = "__new__";
 const ALL_CALENDARS = "__all__";
 
 function fillIoSelects(): void {
-  fillCalendarSelect(importInto, [[NEW_CALENDAR, "A new calendar"]]);
+  fillCalendarSelect(importInto, [[NEW_CALENDAR, "A new calendar"]], isWritable);
   fillCalendarSelect(exportWhich, [[ALL_CALENDARS, "All calendars"]]);
 }
 onCalendarsChanged(fillIoSelects);

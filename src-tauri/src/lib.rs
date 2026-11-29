@@ -3,6 +3,7 @@
 
 mod calendar;
 mod reminders;
+mod google;
 mod ics;
 mod store;
 
@@ -32,16 +33,17 @@ const AUTOSTART_FLAG: &str = "--autostart";
 const REMINDERS_CHANGED: &str = "reminders-changed";
 const CALENDAR_CHANGED: &str = "calendar-changed";
 
-struct AppState {
-    store: Mutex<CalendarStore>,
+pub(crate) struct AppState {
+    pub(crate) store: Mutex<CalendarStore>,
     /// Ids of the reminders that were due at the last check. Used to pop up
     /// the reminders window only when something *new* comes due, so a window
     /// you've minimized stays minimized until there's a new reminder.
     due_at_last_check: Mutex<HashSet<String>>,
+    pub(crate) google: google::GoogleState,
 }
 
 impl AppState {
-    fn store(&self) -> MutexGuard<'_, CalendarStore> {
+    pub(crate) fn store(&self) -> MutexGuard<'_, CalendarStore> {
         // A poisoned lock means some other code panicked while holding it;
         // the data itself is still usable, so carry on with it.
         self.store.lock().unwrap_or_else(|e| e.into_inner())
@@ -109,8 +111,14 @@ fn check_reminders(app: &AppHandle) {
     }
 }
 
-/// Call after any change to events.
+/// Call after any change to events made in Hodie.
 fn calendar_changed(app: &AppHandle) {
+    refresh_windows(app);
+    google::request_sync(app);
+}
+
+/// Update the windows after events changed (in Hodie or from a sync).
+pub(crate) fn refresh_windows(app: &AppHandle) {
     let _ = app.emit(CALENDAR_CHANGED, ());
     reminders_changed(app);
 }
@@ -172,7 +180,7 @@ fn update_occurrence(
 
 #[tauri::command]
 fn delete_event(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<(), String> {
-    state.store().delete_event(&id)?;
+    state.store().delete_event(&id, now_ms())?;
     calendar_changed(&app);
     Ok(())
 }
@@ -184,7 +192,7 @@ fn delete_occurrence(
     series_id: String,
     original_start: String,
 ) -> Result<(), String> {
-    state.store().delete_occurrence(&series_id, &original_start)?;
+    state.store().delete_occurrence(&series_id, &original_start, now_ms())?;
     calendar_changed(&app);
     Ok(())
 }
@@ -333,6 +341,7 @@ pub fn run() {
             show_window(app, MAIN_WINDOW);
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             Some(vec![AUTOSTART_FLAG]),
@@ -343,9 +352,11 @@ pub fn run() {
             app.manage(AppState {
                 store: Mutex::new(CalendarStore::load(&data_dir, now_ms())),
                 due_at_last_check: Mutex::new(HashSet::new()),
+                google: google::GoogleState::new(),
             });
 
             build_tray(app.handle())?;
+            google::start(app.handle(), refresh_windows);
 
             // At login, start quietly in the tray; otherwise show the window.
             let started_at_login = std::env::args().any(|arg| arg == AUTOSTART_FLAG);
@@ -389,6 +400,14 @@ pub fn run() {
             dismiss_reminder,
             dismiss_all_reminders,
             snooze_reminder,
+            google::google_status,
+            google::google_sign_in,
+            google::google_cancel_sign_in,
+            google::google_sign_out,
+            google::google_calendars,
+            google::google_add_calendars,
+            google::set_calendar_google,
+            google::google_sync_now,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Hodie");

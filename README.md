@@ -3,8 +3,8 @@
 *Hodie* (Latin for "today") is a free, open-source desktop calendar for
 Windows, macOS and Linux, built around **reminders you can rely on**.
 
-> **Status: early development.** The calendar, repeating events, reminders and
-> ICS import/export work. Google Calendar sync is still to come.
+> **Status: early development.** The calendar, repeating events, reminders,
+> ICS import/export and two-way Google Calendar sync work.
 
 ## Goals
 
@@ -44,6 +44,8 @@ Windows, macOS and Linux, built around **reminders you can rely on**.
   Apple Calendar, Thunderbird, ...) into a calendar of your choice or a new
   one, and export one calendar or all of them. Importing the same file again
   updates those events instead of adding copies
+- Two-way sync with Google Calendar: sync any Hodie calendar with one of
+  your Google calendars, or add your Google calendars to Hodie
 - Light and dark mode, following your system setting
 
 ## How reminders work
@@ -64,6 +66,56 @@ Two details:
 - If an event has several reminders (say, 1 hour and 15 minutes before), a
   later one replaces an earlier one that's still showing, so each occurrence
   appears once.
+
+## Google Calendar sync
+
+In **Settings**, click **Sign in with Google**. Then either click **Add Google
+calendars…** to bring your Google calendars into Hodie, or edit one of your
+Hodie calendars (✎ in the sidebar) and choose a Google calendar to sync it
+with (or "A new Google calendar with this name").
+
+- Changes go both ways: a few seconds after you change something in Hodie,
+  every 5 minutes, and whenever you click **Sync now**. When the first sync
+  links a Hodie calendar with a Google calendar, each side gets the other's
+  events.
+- If an event was changed in both places between syncs, the newer change wins.
+- Google calendars you can only view (like holiday calendars) can't be
+  changed in Hodie.
+- Google keeps at most 5 reminders per event, between 0 minutes and 4 weeks
+  before it. Reminders Google can't keep (such as "9:00 AM on the day" for an
+  all-day event) stay in Hodie and still work there.
+- Deleting a calendar in Hodie, stopping its sync, or signing out never
+  deletes anything from Google, and the events stay in Hodie.
+- Hodie keeps its Google sign-in in your system's password store (Windows
+  Credential Manager, the macOS Keychain, or GNOME Keyring/KWallet on Linux).
+
+### Setting up Google sign-in (for building Hodie yourself)
+
+Google sign-in needs an OAuth client from a Google Cloud project. Release
+builds get it from the repository's GitHub secrets; local builds read it from
+a `.env` file. Without one, Hodie works normally but Settings says Google sync
+isn't set up.
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a
+   project and enable the **Google Calendar API** for it.
+2. Under **Google Auth Platform**, set up the app (name, support email),
+   choose **External**, and add the scope
+   `https://www.googleapis.com/auth/calendar`.
+3. Under **Audience**, publish the app ("In production"). In "Testing" mode,
+   Google sign-ins expire after 7 days. (Until Google verifies the app,
+   people signing in see an "unverified app" warning, and it's limited to
+   100 users.)
+4. Under **Clients**, create a client of type **Desktop app**.
+5. Put its ID and secret in:
+   - a `.env` file in the project folder for local builds (copy
+     `.env.example`; git ignores `.env`), and
+   - the repository's GitHub secrets `HODIE_GOOGLE_CLIENT_ID` and
+     `HODIE_GOOGLE_CLIENT_SECRET` (Settings → Secrets and variables →
+     Actions) for release builds.
+
+Google treats a desktop app's client secret as public; sign-ins are protected
+by PKCE instead. Keeping it out of the repository just means anyone who forks
+Hodie uses their own Google project.
 
 ## Where your data is kept
 
@@ -89,7 +141,8 @@ a named time zone, plus a standard repeat rule), so a daily 8:00 event stays at
 For macOS and Linux prerequisites, see
 [Tauri's guide](https://v2.tauri.app/start/prerequisites/). On Linux, the
 Open/Save dialogs use your desktop's standard file dialog service
-(xdg-desktop-portal), which GNOME and KDE include.
+(xdg-desktop-portal), which GNOME and KDE include. Building on Linux also
+needs `libdbus-1-dev` (for saving the Google sign-in).
 
 ### Run it
 
@@ -143,6 +196,8 @@ src-tauri/src/calendar.rs          Events, time zones, expanding repeats
 src-tauri/src/reminders.rs         Finding reminders whose time has come
 src-tauri/src/store.rs             Saving and changing events and reminders
 src-tauri/src/ics.rs               Reading and writing .ics files
+src-tauri/src/google/              Google Calendar: sign-in, API, sync
+src/google.ts                      Google sign-in and sync status in Settings
 src-tauri/tauri.conf.json          App and window configuration
 .github/workflows/                 CI and release pipelines
 ```

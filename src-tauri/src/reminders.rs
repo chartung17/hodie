@@ -160,6 +160,7 @@ mod tests {
             original_start: None,
             uid: None,
             calendar_id: "cal".into(),
+            ..Default::default()
         }
     }
 

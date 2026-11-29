@@ -1,7 +1,7 @@
 // The event editor dialog: title, date and time, repeat, reminders, notes.
 
 import { invoke } from "@tauri-apps/api/core";
-import { defaultCalendarId, fillCalendarSelect, rememberCalendar } from "./calendars";
+import { calendarById, defaultCalendarId, fillCalendarSelect, isWritable, rememberCalendar } from "./calendars";
 import { ask } from "./dialogs";
 import {
   buildRule,
@@ -46,6 +46,7 @@ const notesInput = byId<HTMLTextAreaElement>("ev-notes");
 const errorEl = byId<HTMLParagraphElement>("editor-error");
 const deleteButton = byId<HTMLButtonElement>("ev-delete");
 const cancelButton = byId<HTMLButtonElement>("ev-cancel");
+const saveButton = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
 
 const DEFAULT_TIMED_REMINDERS = [15];
 /** "On the day at 9:00 AM": 9 hours *after* the all-day event's midnight start. */
@@ -197,7 +198,9 @@ function occurrenceValues(d: EventDetails, originalStart: string): AllValues {
 
 function fill(v: AllValues): void {
   titleInput.value = v.title;
-  fillCalendarSelect(calendarSelect);
+  // Events can only go in calendars that can be changed (not view-only
+  // Google calendars), but the event's own calendar is always listed.
+  fillCalendarSelect(calendarSelect, [], (c) => isWritable(c) || c.id === v.calendarId);
   calendarSelect.value = v.calendarId;
   loadedCalendar = v.calendarId;
   // A changed occurrence of a repeating event stays in its event's calendar.
@@ -213,6 +216,28 @@ function fill(v: AllValues): void {
   loadRule(v.recurrence);
   buildReminderRows(v.reminders);
   errorEl.hidden = true;
+  setViewOnly(!isWritable(calendarById(v.calendarId)) && target.kind !== "new");
+}
+
+/** Show an event from a view-only Google calendar without letting it be changed. */
+function setViewOnly(viewOnly: boolean): void {
+  for (const control of form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>(
+    "input, select, textarea, button",
+  )) {
+    if (control !== cancelButton) control.disabled = viewOnly;
+  }
+  // A changed occurrence of a repeating event stays in its event's calendar.
+  if (!viewOnly) calendarSelect.disabled = target.kind === "event" && target.details.seriesId !== null;
+  saveButton.hidden = viewOnly;
+  if (viewOnly) {
+    heading.textContent = "Event";
+    deleteButton.hidden = true;
+    cancelButton.textContent = "Close";
+    note.textContent = `"${calendarById(calendarSelect.value)?.name ?? "This calendar"}" is a Google calendar you can only view.`;
+    note.hidden = false;
+  } else {
+    cancelButton.textContent = "Cancel";
+  }
 }
 
 function show(): void {

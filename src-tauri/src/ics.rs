@@ -316,6 +316,25 @@ impl TzResolver {
     }
 }
 
+/// Read one `EXDATE...` line (as Google Calendar stores them in an event's
+/// `recurrence` list) into wall-clock starts in `tz`. A date-only EXDATE on a
+/// timed event means that day's occurrence, at `start_time`.
+pub fn read_exdate_line(line: &str, tz: Tz, all_day: bool, start_time: NaiveTime) -> Vec<NaiveDateTime> {
+    let Some(prop) = parse_line(line) else { return Vec::new() };
+    if prop.name != "EXDATE" {
+        return Vec::new();
+    }
+    let mut zones = TzResolver::new(&Component::default());
+    zones
+        .times(&prop)
+        .into_iter()
+        .map(|t| match t {
+            IcsTime::Date(d) if !all_day => d.and_time(start_time),
+            other => other.local_in(tz),
+        })
+        .collect()
+}
+
 // ---- Import -------------------------------------------------------------------
 
 /// An event read from a file, before it's merged into the calendar.
@@ -517,6 +536,7 @@ fn read_event(vevent: &Component, zones: &mut TzResolver, default_tz: Tz) -> Opt
         uid,
         // Set when the event is added to a calendar.
         calendar_id: String::new(),
+        ..Default::default()
     };
     Some((ImportedEvent { event, recurrence_id, cancelled }, rule_dropped, has_rdate))
 }
@@ -962,6 +982,7 @@ mod tests {
             original_start: None,
             uid: None,
             calendar_id: "cal".into(),
+            ..Default::default()
         };
         let exception = Event {
             id: "b".into(),
