@@ -1,97 +1,171 @@
-// The main window: add reminders, see what's coming up, and settings.
+// The main window: the calendar.
 
+import { Calendar, type EventInput as CalendarEvent, type EventSourceFuncInfo } from "fullcalendar";
+import dayGridPlugin from "fullcalendar/daygrid";
+import interactionPlugin from "fullcalendar/interaction";
+import listPlugin from "fullcalendar/list";
+import timeGridPlugin from "fullcalendar/timegrid";
+import formaTheme from "fullcalendar/themes/forma";
+import "fullcalendar/skeleton.css";
+import "fullcalendar/themes/forma/theme.css";
+import "fullcalendar/themes/forma/palettes/blue.css";
+import "./styles.css";
+
+import { invoke } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
-import { byId, call, el, formatTime, keepInSync, showAt, type Reminder } from "./shared";
+import { openExisting, openNew, type FormValues } from "./editor";
+import { localDate, localTime } from "./recurrence";
+import { byId, followColorScheme, keepInSync, type Occurrence } from "./shared";
 
-const form = byId<HTMLFormElement>("add-form");
-const titleInput = byId<HTMLInputElement>("title");
-const whenInput = byId<HTMLInputElement>("when");
-const list = byId<HTMLUListElement>("list");
-const empty = byId<HTMLParagraphElement>("empty");
-const error = byId<HTMLParagraphElement>("error");
-const autostart = byId<HTMLInputElement>("autostart");
+followColorScheme();
 
-/** Format a Date for an <input type="datetime-local">, in local time. */
-function toLocalInputValue(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return (
-    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
-    `T${pad(date.getHours())}:${pad(date.getMinutes())}`
-  );
+const errorEl = byId<HTMLParagraphElement>("error");
+function showError(err: unknown): void {
+  errorEl.textContent = String(err);
+  errorEl.hidden = false;
+  setTimeout(() => (errorEl.hidden = true), 8000);
 }
 
-/** Suggest a time a few minutes from now, on a 5-minute mark. */
-function suggestTime(): string {
-  const date = new Date(Date.now() + 5 * 60_000);
-  date.setMinutes(Math.ceil(date.getMinutes() / 5) * 5, 0, 0);
-  return toLocalInputValue(date);
-}
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
 
-function render(reminders: Reminder[]): void {
-  const now = Date.now();
-  list.replaceChildren(
-    ...reminders.map((r) => {
-      const item = el("li", "reminder");
-      const text = el("div", "reminder-text");
-      text.append(el("span", "reminder-title", r.title));
-
-      let status: string;
-      if (showAt(r) <= now) status = `Due since ${formatTime(showAt(r))}`;
-      else if (r.snoozedUntil !== null) status = `Snoozed until ${formatTime(r.snoozedUntil)}`;
-      else status = formatTime(r.remindAt);
-      text.append(el("span", showAt(r) <= now ? "reminder-time due" : "reminder-time", status));
-
-      const remove = el("button", "secondary", "Delete");
-      remove.title = "Delete this reminder";
-      remove.addEventListener("click", () => {
-        void call(error, "delete_reminder", { id: r.id });
-      });
-
-      item.append(text, remove);
-      return item;
-    }),
-  );
-  empty.hidden = reminders.length > 0;
-}
-
-async function refresh(): Promise<void> {
-  const reminders = await call<Reminder[]>(error, "list_reminders");
-  if (reminders) render(reminders);
-}
-
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const remindAt = new Date(whenInput.value).getTime();
-  if (Number.isNaN(remindAt)) {
-    error.textContent = "Please choose a date and time.";
-    error.hidden = false;
-    return;
+/** Remember the last view (month/week/...) between runs. */
+const VIEW_KEY = "hodie.view";
+function savedView(): string {
+  try {
+    return localStorage.getItem(VIEW_KEY) ?? "dayGridMonth";
+  } catch {
+    return "dayGridMonth";
   }
-  const added = await call<Reminder>(error, "add_reminder", {
-    title: titleInput.value,
-    remindAt,
-  });
-  if (added) {
-    titleInput.value = "";
-    whenInput.value = suggestTime();
-    titleInput.focus();
-  }
+}
+
+function toCalendarEvent(o: Occurrence): CalendarEvent {
+  return {
+    // Occurrences of a repeating event share an event id, so add the date.
+    id: `${o.eventId}|${o.originalStart}`,
+    title: o.title,
+    start: o.start,
+    end: o.end,
+    allDay: o.allDay,
+    extendedProps: { eventId: o.eventId, originalStart: o.originalStart, recurring: o.recurring },
+  };
+}
+
+function timedValues(start: Date, end: Date): FormValues {
+  return {
+    allDay: false,
+    startDate: localDate(start),
+    startTime: localTime(start),
+    endDate: localDate(end),
+    endTime: localTime(end),
+  };
+}
+
+/** "New event" button: today, starting at the next full hour. */
+function newEventNow(): void {
+  const start = new Date();
+  start.setMinutes(0, 0, 0);
+  start.setHours(start.getHours() + 1);
+  openNew(timedValues(start, new Date(start.getTime() + HOUR_MS)));
+}
+
+const calendar = new Calendar(byId("calendar"), {
+  plugins: [dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin, formaTheme],
+  initialView: savedView(),
+  headerToolbar: {
+    start: "prev,next today newEvent",
+    center: "title",
+    end: "dayGridMonth,timeGridWeek,timeGridDay,listMonth settings",
+  },
+  buttons: {
+    newEvent: { text: "New event", click: newEventNow },
+    settings: { text: "Settings", click: openSettings },
+    listMonth: { text: "List" },
+  },
+  height: "100%",
+  nowIndicator: true,
+  dayMaxEvents: true,
+  navLinks: true,
+  scrollTime: "07:00:00",
+  selectable: true,
+
+  events: async (info: EventSourceFuncInfo) => {
+    const list = await invoke<Occurrence[]>("list_occurrences", {
+      start: info.start.getTime(),
+      end: info.end.getTime(),
+    });
+    return list.map(toCalendarEvent);
+  },
+
+  // Clicking (or dragging across) empty space creates an event there.
+  select: (info) => {
+    calendar.unselect();
+    const start = info.start;
+    const end = info.end;
+    if (info.allDay) {
+      const days = Math.round((end.getTime() - start.getTime()) / DAY_MS);
+      if (info.view.type.startsWith("dayGrid") && days === 1) {
+        // A click on a day in month view: a one-hour event at 9:00 that day.
+        const s = new Date(start);
+        s.setHours(9, 0, 0, 0);
+        openNew(timedValues(s, new Date(s.getTime() + HOUR_MS)));
+      } else {
+        const lastDay = new Date(end);
+        lastDay.setDate(lastDay.getDate() - 1);
+        openNew({ allDay: true, startDate: localDate(start), startTime: "09:00", endDate: localDate(lastDay), endTime: "10:00" });
+      }
+    } else {
+      // A single click in week/day view selects half an hour; make it an hour.
+      const minEnd = new Date(start.getTime() + HOUR_MS);
+      openNew(timedValues(start, end < minEnd ? minEnd : end));
+    }
+  },
+
+  eventClick: (info) => {
+    info.jsEvent.preventDefault();
+    const p = info.event.extendedProps as { eventId: string; originalStart: string; recurring: boolean };
+    openExisting(p).catch(showError);
+  },
+
+  datesSet: (info) => {
+    try {
+      localStorage.setItem(VIEW_KEY, info.view.type);
+    } catch {
+      // Not important if it can't be remembered.
+    }
+  },
 });
+calendar.render();
+
+void keepInSync("calendar-changed", () => calendar.refetchEvents());
+
+// ---- Settings ----------------------------------------------------------------
+
+const settingsDialog = byId<HTMLDialogElement>("settings");
+const autostart = byId<HTMLInputElement>("autostart");
+const settingsError = byId<HTMLParagraphElement>("settings-error");
+
+function openSettings(): void {
+  settingsError.hidden = true;
+  isEnabled()
+    .then((on) => {
+      autostart.checked = on;
+      autostart.disabled = false;
+    })
+    .catch(() => (autostart.disabled = true));
+  settingsDialog.showModal();
+}
 
 autostart.addEventListener("change", async () => {
   try {
     if (autostart.checked) await enable();
     else await disable();
-    error.hidden = true;
+    settingsError.hidden = true;
   } catch (err) {
     autostart.checked = !autostart.checked;
-    error.textContent = `Couldn't change the startup setting: ${err}`;
-    error.hidden = false;
+    settingsError.textContent = `Couldn't change the startup setting: ${err}`;
+    settingsError.hidden = false;
   }
 });
 
-whenInput.value = suggestTime();
-isEnabled()
-  .then((on) => (autostart.checked = on))
-  .catch(() => (autostart.disabled = true));
-void keepInSync(refresh);
+byId<HTMLButtonElement>("settings-close").addEventListener("click", () => settingsDialog.close());

@@ -1,31 +1,35 @@
 :root {
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.45;
-  color: #1f2328;
-  background: #f4f5f7;
 
+  --text: #1f2328;
+  --bg: #f5f6f8;
   --card: #ffffff;
-  --border: #d8dbe0;
+  --border: #d4d8de;
   --muted: #5f6670;
-  --accent: #2f5fb3;
+  --accent: #0f6cbd;
   --accent-text: #ffffff;
-  --due: #b3261e;
+  --danger: #b3261e;
+  --chip: #eef1f5;
 
-  color-scheme: light dark;
+  color: var(--text);
+  background: var(--bg);
+  color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color: #e6e8eb;
-    background: #17191c;
-    --card: #212428;
-    --border: #3a3f45;
-    --muted: #a2a9b2;
-    --accent: #6c9cf0;
-    --accent-text: #0e1420;
-    --due: #f2867f;
-  }
+/* Dark mode follows the system setting (see followColorScheme in shared.ts). */
+:root[data-color-scheme="dark"] {
+  --text: #e6e8eb;
+  --bg: #17191c;
+  --card: #212428;
+  --border: #3a3f45;
+  --muted: #a2a9b2;
+  --accent: #6aa6ec;
+  --accent-text: #0b1a2a;
+  --danger: #f2867f;
+  --chip: #2b2f34;
+  color-scheme: dark;
 }
 
 * {
@@ -36,35 +40,13 @@ body {
   margin: 0;
 }
 
-.page {
-  max-width: 680px;
-  margin: 0 auto;
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.page.compact {
-  padding: 12px;
-  gap: 10px;
-}
-
-h1 {
-  margin: 0;
-  font-size: 1.6rem;
+[hidden] {
+  display: none !important;
 }
 
 h2 {
-  margin: 0 0 10px;
-  font-size: 1.05rem;
-}
-
-.card {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 16px;
+  margin: 0 0 12px;
+  font-size: 1.15rem;
 }
 
 .muted {
@@ -77,61 +59,60 @@ h2 {
 }
 
 .error {
-  color: var(--due);
+  color: var(--danger);
   margin: 8px 0 0;
 }
 
-.add-form {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  gap: 10px;
-  align-items: end;
-}
-
-@media (max-width: 600px) {
-  .add-form {
-    grid-template-columns: 1fr;
-  }
-}
-
-label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 0.9rem;
+.note {
+  margin: -6px 0 12px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--chip);
   color: var(--muted);
 }
 
-label.checkbox {
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  color: inherit;
-  font-size: 1rem;
-}
+/* ---- Form controls ---- */
 
 input,
 select,
+textarea,
 button {
   font: inherit;
   color: inherit;
 }
 
 input[type="text"],
-input[type="datetime-local"],
-select {
-  padding: 6px 8px;
+input[type="date"],
+input[type="time"],
+input[type="number"],
+select,
+textarea {
+  padding: 5px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: transparent;
+  background: var(--card);
+  min-width: 0;
+}
+
+textarea {
+  resize: vertical;
+  width: 100%;
+}
+
+input.narrow {
+  width: 4.5em;
 }
 
 button {
   padding: 6px 14px;
   border-radius: 6px;
   border: 1px solid var(--border);
-  background: transparent;
+  background: var(--card);
   cursor: pointer;
+}
+
+button:hover {
+  filter: brightness(0.97);
 }
 
 button.primary {
@@ -140,8 +121,216 @@ button.primary {
   color: var(--accent-text);
 }
 
-button:hover {
-  filter: brightness(1.08);
+button.danger {
+  color: var(--danger);
+}
+
+button.link {
+  border: none;
+  background: none;
+  color: var(--accent);
+  padding: 4px 0;
+}
+
+button.icon {
+  border: none;
+  background: none;
+  padding: 2px 8px;
+  font-size: 1.2rem;
+  line-height: 1;
+  color: var(--muted);
+}
+
+label.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+label.field input[type="text"],
+label.field textarea {
+  color: var(--text);
+  font-size: 1rem;
+}
+
+label.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+label.inline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+fieldset {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin: 0 0 12px;
+  padding: 8px 12px 12px;
+}
+
+legend {
+  color: var(--muted);
+  font-size: 0.9rem;
+  padding: 0 4px;
+}
+
+/* ---- Dialogs ---- */
+
+dialog.dialog {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  padding: 20px;
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+}
+
+dialog.dialog.small {
+  width: min(420px, calc(100vw - 32px));
+}
+
+dialog::backdrop {
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+/* ---- Event editor ---- */
+
+.when {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 12px;
+}
+
+@media (max-width: 520px) {
+  .when {
+    grid-template-columns: 1fr;
+  }
+}
+
+.date-time {
+  display: flex;
+  gap: 6px;
+}
+
+.date-time input[type="date"] {
+  flex: 1;
+}
+
+.repeat-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+#ev-repeat {
+  width: 100%;
+}
+
+.weekday-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.weekday {
+  position: relative;
+}
+
+.weekday input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  cursor: pointer;
+}
+
+.weekday span {
+  display: inline-block;
+  min-width: 3em;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  text-align: center;
+  font-size: 0.85rem;
+}
+
+.weekday input:checked + span {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.weekday input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.reminder-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.reminder-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---- Main window: the calendar ---- */
+
+.main-window {
+  height: 100vh;
+  overflow: hidden;
+}
+
+.calendar {
+  height: 100vh;
+  padding: 10px 12px;
+}
+
+.error.floating {
+  position: fixed;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--card);
+  border: 1px solid var(--danger);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  z-index: 10;
+}
+
+/* ---- Reminders window ---- */
+
+.page.compact {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .reminder-list {
@@ -183,7 +372,7 @@ button:hover {
 }
 
 .reminder-time.due {
-  color: var(--due);
+  color: var(--danger);
 }
 
 .reminder-actions {

@@ -4,53 +4,125 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Hodie</title>
-    <link rel="stylesheet" href="/src/styles.css" />
     <script type="module" src="/src/main.ts"></script>
   </head>
 
-  <body>
-    <main class="page">
-      <header>
-        <h1>Hodie</h1>
-        <p class="muted">
-          Early preview: reminders only for now. The calendar is coming.
-        </p>
-      </header>
+  <body class="main-window">
+    <div id="calendar" class="calendar"></div>
 
-      <section class="card">
-        <h2>New reminder</h2>
-        <form id="add-form" class="add-form">
-          <label>
-            What
-            <input id="title" type="text" required maxlength="200"
-                   placeholder="e.g. Take out the trash" autocomplete="off" />
-          </label>
-          <label>
-            When
-            <input id="when" type="datetime-local" required />
-          </label>
-          <button type="submit" class="primary">Add reminder</button>
-        </form>
-        <p id="error" class="error" hidden></p>
-      </section>
+    <!-- Event editor -->
+    <dialog id="editor" class="dialog">
+      <form id="editor-form" class="editor" novalidate>
+        <h2 id="editor-heading">New event</h2>
+        <p id="editor-note" class="note" hidden></p>
 
-      <section class="card">
-        <h2>Reminders</h2>
-        <ul id="list" class="reminder-list"></ul>
-        <p id="empty" class="muted" hidden>No reminders yet.</p>
-      </section>
-
-      <section class="card">
-        <h2>Settings</h2>
-        <label class="checkbox">
-          <input id="autostart" type="checkbox" />
-          Start Hodie when I log in
+        <label class="field">
+          Title
+          <input id="ev-title" type="text" maxlength="200" autocomplete="off" />
         </label>
-        <p class="muted small">
-          Closing this window keeps Hodie running in the system tray, so your
-          reminders still appear. To quit, right-click the tray icon.
-        </p>
-      </section>
-    </main>
+
+        <label class="checkbox">
+          <input id="ev-allday" type="checkbox" />
+          All day
+        </label>
+
+        <div class="when">
+          <label class="field">
+            Starts
+            <span class="date-time">
+              <input id="ev-start-date" type="date" />
+              <input id="ev-start-time" type="time" class="time" />
+            </span>
+          </label>
+          <label class="field">
+            Ends
+            <span class="date-time">
+              <input id="ev-end-date" type="date" />
+              <input id="ev-end-time" type="time" class="time" />
+            </span>
+          </label>
+        </div>
+
+        <fieldset id="repeat-section">
+          <legend>Repeat</legend>
+          <select id="ev-repeat">
+            <option value="">Does not repeat</option>
+            <option value="DAILY">Daily</option>
+            <option value="WEEKLY">Weekly</option>
+            <option value="MONTHLY">Monthly</option>
+            <option value="YEARLY">Yearly</option>
+            <option value="CUSTOM">Custom (kept as it is)</option>
+          </select>
+
+          <div id="repeat-options" class="repeat-options" hidden>
+            <label class="inline">
+              Every
+              <input id="ev-interval" type="number" min="1" max="99" class="narrow" />
+              <span id="interval-unit">days</span>
+            </label>
+            <div id="weekly-days" class="weekday-picker" hidden></div>
+            <select id="ev-monthly" hidden></select>
+            <label class="inline">
+              Ends
+              <select id="ev-ends">
+                <option value="never">never</option>
+                <option value="until">on date</option>
+                <option value="count">after</option>
+              </select>
+              <input id="ev-until" type="date" hidden />
+              <input id="ev-count" type="number" min="1" max="999" class="narrow" hidden />
+              <span id="count-label" hidden>times</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Reminders</legend>
+          <div id="reminder-rows" class="reminder-rows"></div>
+          <button type="button" id="add-reminder" class="link">+ Add reminder</button>
+        </fieldset>
+
+        <label class="field">
+          Notes
+          <textarea id="ev-notes" rows="3" maxlength="10000"></textarea>
+        </label>
+
+        <p id="editor-error" class="error" hidden></p>
+
+        <div class="actions">
+          <button type="button" id="ev-delete" class="danger">Delete</button>
+          <span class="spacer"></span>
+          <button type="button" id="ev-cancel">Cancel</button>
+          <button type="submit" class="primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Questions like "only this occurrence, or all of them?" -->
+    <dialog id="ask" class="dialog small">
+      <h2 id="ask-title"></h2>
+      <p id="ask-message"></p>
+      <div id="ask-buttons" class="actions"></div>
+    </dialog>
+
+    <!-- Settings -->
+    <dialog id="settings" class="dialog small">
+      <h2>Settings</h2>
+      <label class="checkbox">
+        <input id="autostart" type="checkbox" />
+        Start Hodie when I log in
+      </label>
+      <p class="muted small">
+        Closing the window keeps Hodie running in the system tray, so your
+        reminders still appear. To quit, right-click the tray icon.
+      </p>
+      <p id="settings-error" class="error" hidden></p>
+      <div class="actions">
+        <span class="spacer"></span>
+        <button type="button" id="settings-close" class="primary">Done</button>
+      </div>
+    </dialog>
+
+    <p id="error" class="error floating" hidden></p>
   </body>
 </html>
