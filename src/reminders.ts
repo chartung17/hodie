@@ -70,6 +70,8 @@ function render(): void {
   list.replaceChildren(
     ...current.map((r) => {
       const item = el("li", "reminder");
+      // A stripe in the calendar's color.
+      item.style.borderLeft = `5px solid ${r.color || "var(--border)"}`;
       const text = el("div", "reminder-text");
       const isPast = !r.allDay && r.startsAt <= Date.now();
       text.append(

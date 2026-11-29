@@ -2,14 +2,15 @@
 //! have been checked. Stored as one JSON file in the app data folder.
 
 use crate::calendar::{
-    self, Event, EventDetails, EventInput, MINUTE_MS, Millis, Occurrence, local_to_utc, parse_local, utc_from_ms,
+    self, CalendarInfo, Event, EventDetails, EventInput, MINUTE_MS, Millis, Occurrence, local_to_utc, parse_local,
+    utc_from_ms, validate_calendar,
 };
 use crate::ics;
 use crate::reminders::{self, DueReminder, Found, MAX_SNOOZE_MINUTES, ReminderInstance};
 use chrono::{Duration, NaiveDateTime, Timelike};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -17,7 +18,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const FILE_NAME: &str = "calendar.json";
 /// Hodie 0.1 kept standalone reminders here; they're converted on first run.
 const OLD_FILE_NAME: &str = "reminders.json";
-const STORE_VERSION: u32 = 2;
+const STORE_VERSION: u32 = 3;
+
+/// The calendar existing events are put in when upgrading from a version
+/// of Hodie that had only one.
+const DEFAULT_CALENDAR_NAME: &str = "Personal";
+const DEFAULT_CALENDAR_COLOR: &str = "#2f6fde";
 
 /// Dismissed reminder records are kept this long (so they can't come back),
 /// then cleaned up.
@@ -33,6 +39,8 @@ pub struct ImportSummary {
     pub updated: usize,
     pub skipped: usize,
     pub warnings: Vec<String>,
+    /// The calendar new events went into.
+    pub calendar_id: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -41,6 +49,8 @@ struct StoreData {
     version: u32,
     /// Reminders due up to this time have already been recorded.
     checked_until: Millis,
+    #[serde(default)]
+    calendars: Vec<CalendarInfo>,
     events: Vec<Event>,
     reminders: Vec<ReminderInstance>,
 }
@@ -55,7 +65,9 @@ pub struct CalendarStore {
 impl CalendarStore {
     #[cfg(test)]
     pub fn in_memory(now: Millis) -> Self {
-        Self { path: None, data: new_data(now), last_saved_checked_until: now }
+        let mut store = Self { path: None, data: new_data(now), last_saved_checked_until: now };
+        store.ensure_calendars();
+        store
     }
 
     /// Load from `dir`. On first run, converts reminders saved by Hodie 0.1.
@@ -78,6 +90,9 @@ impl CalendarStore {
             }
         };
         let mut store = Self { last_saved_checked_until: data.checked_until, path: Some(path), data };
+        if store.ensure_calendars() {
+            let _ = store.save();
+        }
 
         let old = dir.join(OLD_FILE_NAME);
         if old.exists() {
@@ -106,15 +121,21 @@ impl CalendarStore {
     // ---- Reading -----------------------------------------------------------
 
     /// Every occurrence that overlaps the span from `from` to `to`.
+    /// Every occurrence that overlaps the span from `from` to `to`, leaving
+    /// out calendars that are hidden.
     pub fn occurrences(&self, from: Millis, to: Millis) -> Vec<Occurrence> {
+        let shown: HashMap<&str, &CalendarInfo> =
+            self.data.calendars.iter().filter(|c| c.visible).map(|c| (c.id.as_str(), c)).collect();
         let mut list = Vec::new();
         for event in &self.data.events {
+            let Some(calendar) = shown.get(event.calendar_id.as_str()) else { continue };
             let skip = self.replaced_starts(&event.id);
             // Include occurrences that start before the span but run into it.
             let earliest = utc_from_ms(from) - event.duration();
             let latest = utc_from_ms(to - 1);
             for start in event.occurrence_starts(earliest, latest, &skip) {
-                let occurrence = event.occurrence(start);
+                let mut occurrence = event.occurrence(start);
+                occurrence.color = calendar.color.clone();
                 let ends_at = event.instant(start + event.duration()).timestamp_millis();
                 // A zero-length event exactly at `from` still counts.
                 if ends_at > from || event.duration().is_zero() {
@@ -146,6 +167,7 @@ impl CalendarStore {
                     starts_at: event.instant(r.occurrence_start).timestamp_millis(),
                     date: r.occurrence_start.date().to_string(),
                     show_at: r.show_at(),
+                    color: self.calendar(&event.calendar_id).map(|c| c.color.clone()).unwrap_or_default(),
                 })
             })
             .collect();
@@ -165,6 +187,7 @@ impl CalendarStore {
             .or_else(|| fallback_time_zone.parse().ok())
             .unwrap_or(Tz::UTC);
         let v = input.validate(tz)?;
+        let calendar_id = self.calendar_or_first(input.calendar_id.as_deref())?;
         let event = Event {
             id: new_id(),
             title: v.title,
@@ -179,6 +202,7 @@ impl CalendarStore {
             series_id: None,
             original_start: None,
             uid: None,
+            calendar_id,
         };
         let details = event.details();
         let id = event.id.clone();
@@ -203,6 +227,10 @@ impl CalendarStore {
         let index = self.index_of(id)?;
         let old = self.data.events[index].clone();
         let v = input.validate(old.tz())?;
+        let calendar_id = match input.calendar_id.as_deref() {
+            Some(cal) => self.calendar(cal).map(|c| c.id.clone()).ok_or("That calendar no longer exists.")?,
+            None => old.calendar_id.clone(),
+        };
 
         // Work out the new series start, and how far everything shifted.
         let (start, shift) = match (from_occurrence, &old.recurrence, &v.recurrence) {
@@ -222,6 +250,7 @@ impl CalendarStore {
         event.end = end;
         event.reminders = v.reminders;
         event.recurrence = v.recurrence;
+        event.calendar_id = calendar_id.clone();
         if event.recurrence.is_some() {
             for d in &mut event.exdates {
                 *d += shift;
@@ -235,6 +264,8 @@ impl CalendarStore {
         // Keep changed single occurrences attached to the right dates, or
         // make them ordinary events if the event no longer repeats.
         for exception in self.data.events.iter_mut().filter(|e| e.series_id.as_deref() == Some(id)) {
+            // Changed occurrences stay in the same calendar as their event.
+            exception.calendar_id = calendar_id.clone();
             if still_repeats {
                 exception.original_start = exception.original_start.map(|s| s + shift);
             } else {
@@ -287,6 +318,7 @@ impl CalendarStore {
             series_id: Some(series_id.to_string()),
             original_start: Some(original),
             uid: None,
+            calendar_id: series.calendar_id.clone(),
         };
         let details = event.details();
         match existing {
@@ -348,10 +380,34 @@ impl CalendarStore {
     /// already in the calendar (e.g. from importing the same file before)
     /// are updated instead of added again. `default_time_zone` is used for
     /// times that don't say which time zone they're in.
-    pub fn import_ics(&mut self, text: &str, default_time_zone: &str, now: Millis) -> Result<ImportSummary, String> {
+    ///
+    /// New events go into `into`: an existing calendar's id, or `None` for a
+    /// new calendar named after the file. Updated events stay where they are.
+    pub fn import_ics(
+        &mut self,
+        text: &str,
+        default_time_zone: &str,
+        into: Option<&str>,
+        now: Millis,
+    ) -> Result<ImportSummary, String> {
         let tz: Tz = default_time_zone.parse().unwrap_or(Tz::UTC);
         let parsed = ics::read_events(text, tz)?;
-        let mut summary = ImportSummary { skipped: parsed.skipped, warnings: parsed.warnings, ..Default::default() };
+        let created_calendar = into.is_none();
+        let target = match into {
+            Some(id) => self.calendar(id).map(|c| c.id.clone()).ok_or("That calendar no longer exists.")?,
+            None => {
+                let name = parsed.calendar_name.clone().unwrap_or_else(|| "Imported".to_string());
+                let name: String = name.chars().take(calendar::MAX_CALENDAR_NAME_CHARS).collect();
+                let color = self.next_color();
+                self.add_calendar(&name, &color)?.id
+            }
+        };
+        let mut summary = ImportSummary {
+            skipped: parsed.skipped,
+            warnings: parsed.warnings,
+            calendar_id: target.clone(),
+            ..Default::default()
+        };
         let mut changed_ids = Vec::new();
 
         // Whole events first, then changed single occurrences (which need
@@ -371,12 +427,14 @@ impl CalendarStore {
             match existing {
                 Some(i) => {
                     event.id = self.data.events[i].id.clone();
+                    event.calendar_id = self.data.events[i].calendar_id.clone();
                     changed_ids.push(event.id.clone());
                     self.data.events[i] = event;
                     summary.updated += 1;
                 }
                 None => {
                     event.id = new_id();
+                    event.calendar_id = target.clone();
                     changed_ids.push(event.id.clone());
                     self.data.events.push(event);
                     summary.added += 1;
@@ -391,18 +449,19 @@ impl CalendarStore {
                     .events
                     .iter()
                     .find(|e| e.series_id.is_none() && e.recurrence.is_some() && e.uid() == uid)
-                    .map(|e| (e.id.clone(), e.tz()))
+                    .map(|e| (e.id.clone(), e.tz(), e.calendar_id.clone()))
             });
             let mut event = imported.event;
             // It belongs to the repeating event now, not to its UID.
             event.uid = None;
 
-            let Some((series_id, series_tz)) = series else {
+            let Some((series_id, series_tz, series_calendar)) = series else {
                 // Its repeating event isn't here: keep it as a one-time event.
                 if imported.cancelled {
                     summary.skipped += 1;
                 } else {
                     event.id = new_id();
+                    event.calendar_id = target.clone();
                     changed_ids.push(event.id.clone());
                     self.data.events.push(event);
                     summary.added += 1;
@@ -436,6 +495,7 @@ impl CalendarStore {
             }
             event.series_id = Some(series_id);
             event.original_start = Some(original);
+            event.calendar_id = series_calendar;
             match existing {
                 Some(i) => {
                     event.id = self.data.events[i].id.clone();
@@ -452,6 +512,18 @@ impl CalendarStore {
             }
         }
 
+        // Everything was already here (re-importing the same file): don't
+        // leave an empty new calendar behind.
+        if created_calendar && !self.data.events.iter().any(|e| e.calendar_id == target) {
+            self.data.calendars.retain(|c| c.id != target);
+            summary.calendar_id = changed_ids
+                .first()
+                .and_then(|id| self.event(id).ok())
+                .map(|e| e.calendar_id.clone())
+                .or_else(|| self.data.calendars.first().map(|c| c.id.clone()))
+                .unwrap_or_default();
+        }
+
         for id in changed_ids {
             self.catch_up(&id, now);
         }
@@ -459,9 +531,71 @@ impl CalendarStore {
         Ok(summary)
     }
 
-    /// The whole calendar as .ics text, and how many events it contains.
-    pub fn export_ics(&self, now: Millis) -> (String, usize) {
-        (ics::write_calendar(&self.data.events, now), self.data.events.len())
+    /// One calendar (or all of them, for `None`) as .ics text, and how many
+    /// events it contains.
+    pub fn export_ics(&self, calendar_id: Option<&str>, now: Millis) -> Result<(String, usize), String> {
+        let (events, name): (Vec<Event>, String) = match calendar_id {
+            Some(id) => {
+                let calendar = self.calendar(id).ok_or("That calendar no longer exists.")?;
+                (self.data.events.iter().filter(|e| e.calendar_id == id).cloned().collect(), calendar.name.clone())
+            }
+            None => (self.data.events.clone(), "Hodie".to_string()),
+        };
+        Ok((ics::write_calendar(&events, &name, now), events.len()))
+    }
+
+    // ---- Calendars -------------------------------------------------------------
+
+    pub fn calendars(&self) -> Vec<CalendarInfo> {
+        self.data.calendars.clone()
+    }
+
+    pub fn create_calendar(&mut self, name: &str, color: &str) -> Result<CalendarInfo, String> {
+        let calendar = self.add_calendar(name, color)?;
+        self.save()?;
+        Ok(calendar)
+    }
+
+    pub fn update_calendar(&mut self, id: &str, name: &str, color: &str, visible: bool) -> Result<CalendarInfo, String> {
+        let (name, color) = validate_calendar(name, color)?;
+        let calendar = self
+            .data
+            .calendars
+            .iter_mut()
+            .find(|c| c.id == id)
+            .ok_or("That calendar no longer exists.")?;
+        calendar.name = name;
+        calendar.color = color;
+        calendar.visible = visible;
+        let updated = calendar.clone();
+        self.save()?;
+        Ok(updated)
+    }
+
+    /// Delete a calendar. Its events move to `move_to` if given, otherwise
+    /// they're deleted too. The last calendar can't be deleted.
+    pub fn delete_calendar(&mut self, id: &str, move_to: Option<&str>) -> Result<(), String> {
+        self.calendar(id).ok_or("That calendar no longer exists.")?;
+        if self.data.calendars.len() <= 1 {
+            return Err("Hodie needs at least one calendar.".into());
+        }
+        match move_to {
+            Some(target) if target != id => {
+                self.calendar(target).ok_or("That calendar no longer exists.")?;
+                for e in self.data.events.iter_mut().filter(|e| e.calendar_id == id) {
+                    e.calendar_id = target.to_string();
+                }
+            }
+            Some(_) => return Err("Choose a different calendar to move the events to.".into()),
+            None => {
+                let removed: HashSet<String> =
+                    self.data.events.iter().filter(|e| e.calendar_id == id).map(|e| e.id.clone()).collect();
+                self.data.events.retain(|e| !removed.contains(&e.id));
+                self.data.reminders.retain(|r| !removed.contains(&r.event_id));
+            }
+        }
+        self.data.calendars.retain(|c| c.id != id);
+        self.save()
     }
 
     // ---- Reminders -----------------------------------------------------------
@@ -519,6 +653,62 @@ impl CalendarStore {
     }
 
     // ---- Helpers -------------------------------------------------------------
+
+    fn calendar(&self, id: &str) -> Option<&CalendarInfo> {
+        self.data.calendars.iter().find(|c| c.id == id)
+    }
+
+    /// The given calendar's id (if it exists), or the first calendar's.
+    fn calendar_or_first(&self, id: Option<&str>) -> Result<String, String> {
+        match id {
+            Some(id) => self.calendar(id).map(|c| c.id.clone()).ok_or_else(|| "That calendar no longer exists.".into()),
+            None => self.data.calendars.first().map(|c| c.id.clone()).ok_or_else(|| "There are no calendars.".into()),
+        }
+    }
+
+    fn add_calendar(&mut self, name: &str, color: &str) -> Result<CalendarInfo, String> {
+        let (name, color) = validate_calendar(name, color)?;
+        let calendar = CalendarInfo { id: new_id(), name, color, visible: true };
+        self.data.calendars.push(calendar.clone());
+        Ok(calendar)
+    }
+
+    /// A color for a new calendar: the first from the palette not in use yet.
+    fn next_color(&self) -> String {
+        let used: HashSet<&str> = self.data.calendars.iter().map(|c| c.color.as_str()).collect();
+        CALENDAR_COLORS
+            .iter()
+            .find(|c| !used.contains(*c))
+            .unwrap_or(&CALENDAR_COLORS[self.data.calendars.len() % CALENDAR_COLORS.len()])
+            .to_string()
+    }
+
+    /// Make sure there's at least one calendar and every event is in one.
+    /// (Data from before Hodie had several calendars has none.) Returns
+    /// whether anything changed.
+    fn ensure_calendars(&mut self) -> bool {
+        let mut changed = false;
+        if self.data.calendars.is_empty() {
+            self.data.calendars.push(CalendarInfo {
+                id: new_id(),
+                name: DEFAULT_CALENDAR_NAME.into(),
+                color: DEFAULT_CALENDAR_COLOR.into(),
+                visible: true,
+            });
+            changed = true;
+        }
+        let first = self.data.calendars[0].id.clone();
+        let known: HashSet<String> = self.data.calendars.iter().map(|c| c.id.clone()).collect();
+        for e in self.data.events.iter_mut().filter(|e| !known.contains(&e.calendar_id)) {
+            e.calendar_id = first.clone();
+            changed = true;
+        }
+        if self.data.version < STORE_VERSION {
+            self.data.version = STORE_VERSION;
+            changed = true;
+        }
+        changed
+    }
 
     fn event(&self, id: &str) -> Result<&Event, String> {
         self.data.events.iter().find(|e| e.id == id).ok_or_else(|| "That event no longer exists.".to_string())
@@ -638,6 +828,7 @@ impl CalendarStore {
                 series_id: None,
                 original_start: None,
                 uid: None,
+                calendar_id: self.data.calendars.first().map(|c| c.id.clone()).unwrap_or_default(),
             };
             let remind_at = local_to_utc(tz, start).timestamp_millis();
             if !old.dismissed && old.remind_at <= now {
@@ -658,8 +849,22 @@ impl CalendarStore {
 }
 
 fn new_data(now: Millis) -> StoreData {
-    StoreData { version: STORE_VERSION, checked_until: now, events: Vec::new(), reminders: Vec::new() }
+    StoreData { version: STORE_VERSION, checked_until: now, calendars: Vec::new(), events: Vec::new(), reminders: Vec::new() }
 }
+
+/// Colors offered for calendars (and given to new ones in turn).
+pub const CALENDAR_COLORS: [&str; 10] = [
+    "#2f6fde", // blue
+    "#0b8043", // green
+    "#d50000", // red
+    "#f4511e", // orange
+    "#8e24aa", // purple
+    "#039be5", // light blue
+    "#e67c73", // pink
+    "#f6bf26", // yellow
+    "#33b679", // mint
+    "#616161", // gray
+];
 
 /// A unique id: the current time plus a counter, in hex.
 fn new_id() -> String {
@@ -695,7 +900,12 @@ mod tests {
             recurrence: rule.map(String::from),
             reminders: reminders.to_vec(),
             time_zone: None,
+            calendar_id: None,
         }
+    }
+
+    fn first_calendar(store: &CalendarStore) -> String {
+        store.calendars()[0].id.clone()
     }
 
     fn due_titles(store: &CalendarStore, now: Millis) -> Vec<String> {
@@ -916,8 +1126,9 @@ mod tests {
     #[test]
     fn importing_an_ics_file() {
         let mut store = CalendarStore::in_memory(0);
-        let summary = store.import_ics(SAMPLE_ICS, TZ, 0).unwrap();
-        assert_eq!(summary, ImportSummary { added: 3, updated: 1, skipped: 0, warnings: vec![] });
+        let summary = store.import_ics(SAMPLE_ICS, TZ, None, 0).unwrap();
+        assert_eq!((summary.added, summary.updated, summary.skipped), (3, 1, 0));
+        assert!(summary.warnings.is_empty());
 
         let titles: Vec<String> =
             titles_between(&store, "2026-12-01T00:00", "2026-12-07T00:00").into_iter().map(|(_, t)| t).collect();
@@ -928,11 +1139,11 @@ mod tests {
     #[test]
     fn importing_the_same_file_again_updates_instead_of_duplicating() {
         let mut store = CalendarStore::in_memory(0);
-        store.import_ics(SAMPLE_ICS, TZ, 0).unwrap();
+        let first = store.import_ics(SAMPLE_ICS, TZ, None, 0).unwrap();
         let before = titles_between(&store, "2026-12-01T00:00", "2026-12-07T00:00");
 
         let changed = SAMPLE_ICS.replace("SUMMARY:Lunch", "SUMMARY:Lunch with Sam");
-        let summary = store.import_ics(&changed, TZ, 0).unwrap();
+        let summary = store.import_ics(&changed, TZ, Some(&first.calendar_id), 0).unwrap();
         assert_eq!(summary.added, 0);
         let after = titles_between(&store, "2026-12-01T00:00", "2026-12-07T00:00");
         assert_eq!(after.len(), before.len());
@@ -942,20 +1153,21 @@ mod tests {
     #[test]
     fn exported_calendar_imports_into_a_new_calendar_unchanged() {
         let mut store = CalendarStore::in_memory(0);
-        store.import_ics(SAMPLE_ICS, TZ, 0).unwrap();
+        let first = first_calendar(&store);
+        store.import_ics(SAMPLE_ICS, TZ, Some(&first), 0).unwrap();
         store.create_event(&timed("Gym", "2026-12-01T18:00", "2026-12-01T19:00", Some("FREQ=WEEKLY;BYDAY=TU,TH"), &[30]), TZ, 0).unwrap();
-        let (text, count) = store.export_ics(0);
+        let (text, count) = store.export_ics(None, 0).unwrap();
         assert_eq!(count, 4);
 
         let mut copy = CalendarStore::in_memory(0);
-        copy.import_ics(&text, TZ, 0).unwrap();
+        copy.import_ics(&text, TZ, None, 0).unwrap();
         assert_eq!(
             titles_between(&copy, "2026-11-01T00:00", "2027-01-01T00:00"),
             titles_between(&store, "2026-11-01T00:00", "2027-01-01T00:00")
         );
 
         // ...and importing it back into the original changes nothing.
-        let summary = store.import_ics(&text, TZ, 0).unwrap();
+        let summary = store.import_ics(&text, TZ, Some(&first), 0).unwrap();
         assert_eq!(summary.added, 0);
         assert_eq!(store.data.events.len(), 4);
     }
@@ -964,7 +1176,7 @@ mod tests {
     fn imported_events_get_reminders() {
         let now = at("2026-12-01T07:00");
         let mut store = CalendarStore::in_memory(now);
-        store.import_ics(SAMPLE_ICS, TZ, now).unwrap();
+        store.import_ics(SAMPLE_ICS, TZ, None, now).unwrap();
         store.check_reminders(at("2026-12-01T07:45")).unwrap();
         assert_eq!(due_titles(&store, at("2026-12-01T07:45")), ["Daily"]);
     }
@@ -974,9 +1186,146 @@ mod tests {
         let mut store = CalendarStore::in_memory(0);
         let text = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:missing\nRECURRENCE-ID:20261202T140000Z\n\
             DTSTART:20261202T160000Z\nSUMMARY:Orphan\nEND:VEVENT\nEND:VCALENDAR\n";
-        let summary = store.import_ics(text, TZ, 0).unwrap();
+        let summary = store.import_ics(text, TZ, None, 0).unwrap();
         assert_eq!(summary.added, 1);
         assert_eq!(titles_between(&store, "2026-12-02T00:00", "2026-12-03T00:00").len(), 1);
+    }
+
+    // ---- Calendars ----
+
+    #[test]
+    fn there_is_always_a_default_calendar() {
+        let store = CalendarStore::in_memory(0);
+        let calendars = store.calendars();
+        assert_eq!(calendars.len(), 1);
+        assert_eq!(calendars[0].name, "Personal");
+    }
+
+    #[test]
+    fn new_events_go_in_the_chosen_calendar_or_the_first() {
+        let mut store = CalendarStore::in_memory(0);
+        let work = store.create_calendar("Work", "#0b8043").unwrap();
+        let a = store.create_event(&timed("A", "2026-12-01T08:00", "2026-12-01T09:00", None, &[]), TZ, 0).unwrap();
+        let mut input = timed("B", "2026-12-01T10:00", "2026-12-01T11:00", None, &[]);
+        input.calendar_id = Some(work.id.clone());
+        let b = store.create_event(&input, TZ, 0).unwrap();
+        assert_eq!(a.calendar_id, first_calendar(&store));
+        assert_eq!(b.calendar_id, work.id);
+
+        input.calendar_id = Some("nope".into());
+        assert!(store.create_event(&input, TZ, 0).is_err());
+    }
+
+    #[test]
+    fn occurrences_carry_their_calendars_color_and_hidden_calendars_are_left_out() {
+        let mut store = CalendarStore::in_memory(at("2026-12-01T07:00"));
+        let work = store.create_calendar("Work", "#0b8043").unwrap();
+        let mut input = timed("Standup", "2026-12-01T08:00", "2026-12-01T08:15", None, &[15]);
+        input.calendar_id = Some(work.id.clone());
+        store.create_event(&input, TZ, at("2026-12-01T07:00")).unwrap();
+
+        let shown = store.occurrences(at("2026-12-01T00:00"), at("2026-12-02T00:00"));
+        assert_eq!(shown[0].color, "#0b8043");
+
+        store.update_calendar(&work.id, "Work", "#0b8043", false).unwrap();
+        assert!(store.occurrences(at("2026-12-01T00:00"), at("2026-12-02T00:00")).is_empty());
+
+        // Hidden calendars still give reminders.
+        store.check_reminders(at("2026-12-01T07:45")).unwrap();
+        let due = store.due(at("2026-12-01T07:45"));
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].color, "#0b8043");
+    }
+
+    #[test]
+    fn moving_a_repeating_event_moves_its_changed_occurrences_too() {
+        let mut store = CalendarStore::in_memory(0);
+        let work = store.create_calendar("Work", "#0b8043").unwrap();
+        let e = store.create_event(&timed("Daily", "2026-12-01T08:00", "2026-12-01T09:00", Some("FREQ=DAILY;COUNT=3"), &[]), TZ, 0).unwrap();
+        store.update_occurrence(&e.id, "2026-12-02T08:00:00", &timed("Moved", "2026-12-02T10:00", "2026-12-02T11:00", None, &[]), 0).unwrap();
+
+        let mut input = timed("Daily", "2026-12-01T08:00", "2026-12-01T09:00", Some("FREQ=DAILY;COUNT=3"), &[]);
+        input.calendar_id = Some(work.id.clone());
+        store.update_event(&e.id, &input, None, 0).unwrap();
+        assert!(store.data.events.iter().all(|e| e.calendar_id == work.id));
+    }
+
+    #[test]
+    fn deleting_a_calendar_moves_or_deletes_its_events() {
+        let mut store = CalendarStore::in_memory(0);
+        let personal = first_calendar(&store);
+        let work = store.create_calendar("Work", "#0b8043").unwrap();
+        let old = store.create_calendar("Old", "#616161").unwrap();
+        for (title, cal) in [("W", &work.id), ("O", &old.id)] {
+            let mut input = timed(title, "2026-12-01T08:00", "2026-12-01T09:00", None, &[]);
+            input.calendar_id = Some(cal.clone());
+            store.create_event(&input, TZ, 0).unwrap();
+        }
+
+        store.delete_calendar(&work.id, Some(&personal)).unwrap();
+        assert!(store.data.events.iter().any(|e| e.title == "W" && e.calendar_id == personal));
+
+        store.delete_calendar(&old.id, None).unwrap();
+        assert!(!store.data.events.iter().any(|e| e.title == "O"));
+        assert_eq!(store.calendars().len(), 1);
+
+        assert!(store.delete_calendar(&personal, None).is_err(), "can't delete the last calendar");
+    }
+
+    #[test]
+    fn importing_into_a_new_calendar_names_it_after_the_file() {
+        let mut store = CalendarStore::in_memory(0);
+        let text = SAMPLE_ICS.replace("VERSION:2.0\r\n", "VERSION:2.0\r\nX-WR-CALNAME:Family\r\n");
+        let summary = store.import_ics(&text, TZ, None, 0).unwrap();
+        let calendar = store.calendars().into_iter().find(|c| c.id == summary.calendar_id).unwrap();
+        assert_eq!(calendar.name, "Family");
+        assert_ne!(calendar.color, store.calendars()[0].color, "gets its own color");
+        assert!(store.data.events.iter().all(|e| e.calendar_id == calendar.id));
+    }
+
+    #[test]
+    fn reimporting_into_a_new_calendar_does_not_leave_an_empty_one() {
+        let mut store = CalendarStore::in_memory(0);
+        let first = store.import_ics(SAMPLE_ICS, TZ, None, 0).unwrap();
+        let count = store.calendars().len();
+        let again = store.import_ics(SAMPLE_ICS, TZ, None, 0).unwrap();
+        assert_eq!(again.added, 0);
+        assert_eq!(store.calendars().len(), count, "no empty calendar added");
+        assert_eq!(again.calendar_id, first.calendar_id, "points at where the events are");
+    }
+
+    #[test]
+    fn exporting_one_calendar() {
+        let mut store = CalendarStore::in_memory(0);
+        let work = store.create_calendar("Work", "#0b8043").unwrap();
+        store.create_event(&timed("Home thing", "2026-12-01T08:00", "2026-12-01T09:00", None, &[]), TZ, 0).unwrap();
+        let mut input = timed("Work thing", "2026-12-01T10:00", "2026-12-01T11:00", None, &[]);
+        input.calendar_id = Some(work.id.clone());
+        store.create_event(&input, TZ, 0).unwrap();
+
+        let (text, count) = store.export_ics(Some(&work.id), 0).unwrap();
+        assert_eq!(count, 1);
+        assert!(text.contains("SUMMARY:Work thing") && !text.contains("Home thing"));
+        assert!(text.contains("X-WR-CALNAME:Work"));
+    }
+
+    #[test]
+    fn data_from_before_calendars_existed_gets_a_default_calendar() {
+        let dir = temp_dir("v2");
+        fs::write(
+            dir.join(FILE_NAME),
+            r#"{"version":2,"checkedUntil":0,"events":[{"id":"e","title":"Old event","start":"2026-12-01T08:00:00",
+               "end":"2026-12-01T09:00:00","timeZone":"America/Chicago"}],"reminders":[]}"#,
+        )
+        .unwrap();
+        let store = CalendarStore::load(&dir, 0);
+        let personal = first_calendar(&store);
+        assert_eq!(store.data.events[0].calendar_id, personal);
+        assert_eq!(store.data.version, STORE_VERSION);
+        // ...and that was saved.
+        let again = CalendarStore::load(&dir, 0);
+        assert_eq!(again.calendars(), store.calendars());
+        let _ = fs::remove_dir_all(dir);
     }
 
     fn temp_dir(name: &str) -> PathBuf {

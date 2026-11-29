@@ -151,6 +151,7 @@ label.field {
 }
 
 label.field input[type="text"],
+label.field select,
 label.field textarea {
   color: var(--text);
   font-size: 1rem;
@@ -209,11 +210,22 @@ h3.section {
   font-size: 1rem;
 }
 
-.button-row {
+.button-row,
+.io-row {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin-top: 10px;
+}
+
+.io-row label.inline {
+  flex: 1;
+}
+
+.io-row select {
+  flex: 1;
+  min-width: 0;
 }
 
 .io-result {
@@ -334,9 +346,137 @@ h3.section {
   overflow: hidden;
 }
 
+.layout {
+  display: flex;
+  height: 100vh;
+}
+
 .calendar {
+  flex: 1;
+  min-width: 0;
   height: 100vh;
   padding: 10px 12px;
+}
+
+/* ---- Sidebar: the list of calendars ---- */
+
+.sidebar {
+  width: 190px;
+  flex-shrink: 0;
+  padding: 16px 8px 16px 14px;
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+}
+
+.sidebar-title {
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin: 6px 0 8px;
+}
+
+.calendar-list {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+}
+
+.calendar-item {
+  display: flex;
+  align-items: center;
+  border-radius: 6px;
+}
+
+.calendar-item:hover {
+  background: var(--chip);
+}
+
+.calendar-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px;
+  cursor: pointer;
+}
+
+.calendar-toggle input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.calendar-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.calendar-item button.icon {
+  visibility: hidden;
+  font-size: 1rem;
+}
+
+.calendar-item:hover button.icon,
+.calendar-item button.icon:focus-visible {
+  visibility: visible;
+}
+
+@media (max-width: 760px) {
+  .sidebar {
+    display: none;
+  }
+}
+
+/* ---- Color picker ---- */
+
+.color-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.swatch {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  cursor: pointer;
+  border: 2px solid transparent;
+}
+
+.swatch input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.swatch:has(input[type="radio"]:checked) {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.swatch:has(input[type="radio"]:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.swatch.custom {
+  background: conic-gradient(#d50000, #f6bf26, #0b8043, #039be5, #8e24aa, #d50000);
+}
+
+.swatch.custom input[type="color"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
 }
 
 .error.floating {

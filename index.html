@@ -8,7 +8,57 @@
   </head>
 
   <body class="main-window">
-    <div id="calendar" class="calendar"></div>
+    <div class="layout">
+      <aside class="sidebar">
+        <h2 class="sidebar-title">Calendars</h2>
+        <ul id="calendar-list" class="calendar-list"></ul>
+        <button type="button" id="add-calendar" class="link">+ New calendar</button>
+      </aside>
+      <div id="calendar" class="calendar"></div>
+    </div>
+
+    <!-- Calendar editor (name and color) -->
+    <dialog id="calendar-dialog" class="dialog small">
+      <form id="calendar-form" novalidate>
+        <h2 id="calendar-heading">New calendar</h2>
+        <label class="field">
+          Name
+          <input id="cal-name" type="text" maxlength="100" autocomplete="off" />
+        </label>
+        <fieldset>
+          <legend>Color</legend>
+          <div id="cal-colors" class="color-picker"></div>
+        </fieldset>
+        <p id="calendar-error" class="error" hidden></p>
+        <div class="actions">
+          <button type="button" id="cal-delete" class="danger">Delete</button>
+          <span class="spacer"></span>
+          <button type="button" id="cal-cancel">Cancel</button>
+          <button type="submit" class="primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Deleting a calendar: move or delete its events -->
+    <dialog id="delete-calendar" class="dialog small">
+      <h2 id="delete-calendar-heading">Delete calendar</h2>
+      <p>What should happen to the events in this calendar?</p>
+      <label class="checkbox">
+        <input type="radio" name="delete-mode" value="move" checked />
+        Move them to
+        <select id="delete-move-to"></select>
+      </label>
+      <label class="checkbox">
+        <input type="radio" name="delete-mode" value="delete" />
+        Delete them
+      </label>
+      <p id="delete-calendar-error" class="error" hidden></p>
+      <div class="actions">
+        <span class="spacer"></span>
+        <button type="button" id="delete-calendar-cancel">Cancel</button>
+        <button type="button" id="delete-calendar-confirm" class="primary">Delete calendar</button>
+      </div>
+    </dialog>
 
     <!-- Event editor -->
     <dialog id="editor" class="dialog">
@@ -19,6 +69,11 @@
         <label class="field">
           Title
           <input id="ev-title" type="text" maxlength="200" autocomplete="off" />
+        </label>
+
+        <label class="field">
+          Calendar
+          <select id="ev-calendar"></select>
         </label>
 
         <label class="checkbox">
@@ -124,8 +179,18 @@
         events as an .ics file. Importing the same file again updates those
         events instead of adding copies.
       </p>
-      <div class="button-row">
+      <div class="io-row">
+        <label class="inline">
+          Import into
+          <select id="import-into"></select>
+        </label>
         <button type="button" id="import-ics">Import .ics file…</button>
+      </div>
+      <div class="io-row">
+        <label class="inline">
+          Export
+          <select id="export-which"></select>
+        </label>
         <button type="button" id="export-ics">Export to .ics file…</button>
       </div>
       <div id="io-result" class="io-result" hidden></div>

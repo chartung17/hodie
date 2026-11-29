@@ -66,6 +66,8 @@ pub struct DueReminder {
     /// The occurrence's date as "YYYY-MM-DD" (used for all-day events).
     pub date: String,
     pub show_at: Millis,
+    /// The color of the event's calendar.
+    pub color: String,
 }
 
 /// A reminder time found for an event.
@@ -157,6 +159,7 @@ mod tests {
             series_id: None,
             original_start: None,
             uid: None,
+            calendar_id: "cal".into(),
         }
     }
 

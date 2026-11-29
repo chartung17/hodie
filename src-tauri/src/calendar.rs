@@ -103,6 +103,9 @@ pub struct Event {
     /// again updates it instead of adding a copy. See `Event::uid`.
     #[serde(default)]
     pub uid: Option<String>,
+    /// Which of Hodie's calendars the event is in.
+    #[serde(default)]
+    pub calendar_id: String,
 }
 
 impl Event {
@@ -181,6 +184,8 @@ impl Event {
             original_start: format_local(original),
             recurring: self.recurrence.is_some(),
             series_id: self.series_id.clone(),
+            calendar_id: self.calendar_id.clone(),
+            color: String::new(),
         }
     }
 
@@ -205,6 +210,7 @@ impl Event {
             series_id: self.series_id.clone(),
             original_start: self.original_start.map(format_local),
             time_zone: self.time_zone.clone(),
+            calendar_id: self.calendar_id.clone(),
         }
     }
 }
@@ -225,6 +231,9 @@ pub struct Occurrence {
     pub original_start: String,
     pub recurring: bool,
     pub series_id: Option<String>,
+    pub calendar_id: String,
+    /// The calendar's color.
+    pub color: String,
 }
 
 /// An event as the editor shows it.
@@ -244,6 +253,7 @@ pub struct EventDetails {
     pub series_id: Option<String>,
     pub original_start: Option<String>,
     pub time_zone: String,
+    pub calendar_id: String,
 }
 
 /// What the editor sends when saving.
@@ -268,6 +278,46 @@ pub struct EventInput {
     /// keeps its own time zone.
     #[serde(default)]
     pub time_zone: Option<String>,
+    /// Which calendar the event goes in (`None` = the first calendar, or for
+    /// an existing event, unchanged).
+    #[serde(default)]
+    pub calendar_id: Option<String>,
+}
+
+/// One of Hodie's calendars (e.g. "Personal", "Work"), each with its own color.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarInfo {
+    pub id: String,
+    pub name: String,
+    /// "#rrggbb"
+    pub color: String,
+    /// Shown on the calendar. Hidden calendars still give reminders.
+    #[serde(default = "shown")]
+    pub visible: bool,
+}
+
+fn shown() -> bool {
+    true
+}
+
+pub const MAX_CALENDAR_NAME_CHARS: usize = 100;
+
+/// Check a calendar's name and color; returns them cleaned up.
+pub fn validate_calendar(name: &str, color: &str) -> Result<(String, String), String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("Please give the calendar a name.".into());
+    }
+    if name.chars().count() > MAX_CALENDAR_NAME_CHARS {
+        return Err(format!("Calendar names can be at most {MAX_CALENDAR_NAME_CHARS} characters."));
+    }
+    let color = color.trim().to_ascii_lowercase();
+    let valid = color.len() == 7 && color.starts_with('#') && color[1..].chars().all(|c| c.is_ascii_hexdigit());
+    if !valid {
+        return Err("That color isn't valid.".into());
+    }
+    Ok((name.to_string(), color))
 }
 
 /// An `EventInput` after checking it.
@@ -441,7 +491,17 @@ mod tests {
             series_id: None,
             original_start: None,
             uid: None,
+            calendar_id: "cal".into(),
         }
+    }
+
+    #[test]
+    fn calendar_names_and_colors_are_checked() {
+        assert_eq!(validate_calendar(" Work ", "#1A73E8").unwrap(), ("Work".into(), "#1a73e8".into()));
+        assert!(validate_calendar("  ", "#1a73e8").is_err());
+        assert!(validate_calendar("Work", "blue").is_err());
+        assert!(validate_calendar("Work", "#12345").is_err());
+        assert!(validate_calendar("Work", "#12345g").is_err());
     }
 
     #[test]
@@ -542,6 +602,7 @@ mod tests {
             recurrence: None,
             reminders: vec![15, 60, 15],
             time_zone: None,
+            calendar_id: None,
         }
     }
 
