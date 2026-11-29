@@ -1,6 +1,7 @@
 // The event editor dialog: title, date and time, repeat, reminders, notes.
 
 import { invoke } from "@tauri-apps/api/core";
+import { defaultCalendarId, fillCalendarSelect, rememberCalendar } from "./calendars";
 import { ask } from "./dialogs";
 import {
   buildRule,
@@ -21,6 +22,7 @@ const form = byId<HTMLFormElement>("editor-form");
 const heading = byId<HTMLHeadingElement>("editor-heading");
 const note = byId<HTMLParagraphElement>("editor-note");
 const titleInput = byId<HTMLInputElement>("ev-title");
+const calendarSelect = byId<HTMLSelectElement>("ev-calendar");
 const allDayInput = byId<HTMLInputElement>("ev-allday");
 const startDate = byId<HTMLInputElement>("ev-start-date");
 const startTime = byId<HTMLInputElement>("ev-start-time");
@@ -65,6 +67,8 @@ let repeat: Repeat | null = null;
 let customRule: string | null = null;
 /** The rule as loaded (in the editor's own form), to see if the user changed it. */
 let loadedRule: string | null = null;
+/** The calendar as loaded, to see if the user moved the event. */
+let loadedCalendar = "";
 let saving = false;
 
 /** The editor fields, with dates and times as the inputs hold them. */
@@ -120,6 +124,7 @@ export function openNew(values: FormValues): void {
     notes: "",
     recurrence: null,
     reminders: values.allDay ? DEFAULT_ALL_DAY_REMINDERS : DEFAULT_TIMED_REMINDERS,
+    calendarId: defaultCalendarId(),
   });
   show();
 }
@@ -146,7 +151,13 @@ export async function openExisting(o: { eventId: string; originalStart: string; 
   show();
 }
 
-type AllValues = FormValues & { title: string; notes: string; recurrence: string | null; reminders: number[] };
+type AllValues = FormValues & {
+  title: string;
+  notes: string;
+  recurrence: string | null;
+  reminders: number[];
+  calendarId: string;
+};
 
 function detailsValues(d: EventDetails): AllValues {
   const [sd, st] = d.start.split("T");
@@ -161,6 +172,7 @@ function detailsValues(d: EventDetails): AllValues {
     endTime: et ?? "10:00",
     recurrence: d.recurrence,
     reminders: d.reminders,
+    calendarId: d.calendarId,
   };
 }
 
@@ -185,6 +197,11 @@ function occurrenceValues(d: EventDetails, originalStart: string): AllValues {
 
 function fill(v: AllValues): void {
   titleInput.value = v.title;
+  fillCalendarSelect(calendarSelect);
+  calendarSelect.value = v.calendarId;
+  loadedCalendar = v.calendarId;
+  // A changed occurrence of a repeating event stays in its event's calendar.
+  calendarSelect.disabled = target.kind === "event" && target.details.seriesId !== null;
   notesInput.value = v.notes;
   allDayInput.checked = v.allDay;
   startDate.value = v.startDate;
@@ -491,6 +508,7 @@ function readForm(): EventInput | string {
     end: allDay ? endDate.value : `${endDate.value}T${endTime.value}`,
     recurrence: repeatSection.hidden ? null : currentRule(),
     reminders: [...new Set(readReminders())],
+    calendarId: calendarSelect.value,
   };
 }
 
@@ -518,8 +536,9 @@ form.addEventListener("submit", async (event) => {
         await invoke("update_event", { id: target.details.id, input, fromOccurrence: null });
         break;
       case "occurrence": {
-        // Changing the repeat itself only makes sense for all occurrences.
-        const ruleChanged = input.recurrence !== loadedRule;
+        // Changing the repeat, or moving to another calendar, only makes
+        // sense for all occurrences.
+        const ruleChanged = input.recurrence !== loadedRule || input.calendarId !== loadedCalendar;
         const scope = ruleChanged
           ? "all"
           : await ask("Change a repeating event", "Change only this occurrence, or all occurrences?", [
@@ -539,6 +558,7 @@ form.addEventListener("submit", async (event) => {
         break;
       }
     }
+    rememberCalendar(input.calendarId);
     dialog.close();
   } catch (err) {
     showError(String(err));

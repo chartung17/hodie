@@ -17,6 +17,9 @@ export interface Occurrence {
   recurring: boolean;
   /** Set if this is one changed occurrence of a repeating event. */
   seriesId: string | null;
+  calendarId: string;
+  /** The calendar's color. */
+  color: string;
 }
 
 /** An event as the editor shows it. Times are wall-clock times in the event's time zone. */
@@ -35,6 +38,7 @@ export interface EventDetails {
   seriesId: string | null;
   originalStart: string | null;
   timeZone: string;
+  calendarId: string;
 }
 
 /** What the editor sends when saving. Same formats as `EventDetails`. */
@@ -48,6 +52,7 @@ export interface EventInput {
   reminders: number[];
   /** For new events: the time zone the times are in. */
   timeZone?: string;
+  calendarId: string;
 }
 
 /** A reminder that is due now. Times are milliseconds since 1970 (UTC). */
@@ -60,6 +65,8 @@ export interface DueReminder {
   /** The occurrence's date, "YYYY-MM-DD". */
   date: string;
   showAt: number;
+  /** The color of the event's calendar. */
+  color: string;
 }
 
 /** What happened during an import. */
@@ -68,6 +75,8 @@ export interface ImportSummary {
   updated: number;
   skipped: number;
   warnings: string[];
+  /** The calendar new events went into. */
+  calendarId: string;
 }
 
 /** Run `refresh` now and whenever `eventName` is sent from the Rust side. */

@@ -6,7 +6,7 @@ mod reminders;
 mod ics;
 mod store;
 
-use calendar::{EventDetails, EventInput, Millis, Occurrence, now_ms};
+use calendar::{CalendarInfo, EventDetails, EventInput, Millis, Occurrence, now_ms};
 use reminders::DueReminder;
 use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard};
@@ -189,17 +189,53 @@ fn delete_occurrence(
     Ok(())
 }
 
+#[tauri::command]
+fn list_calendars(state: State<'_, AppState>) -> Vec<CalendarInfo> {
+    state.store().calendars()
+}
+
+#[tauri::command]
+fn create_calendar(app: AppHandle, state: State<'_, AppState>, name: String, color: String) -> Result<CalendarInfo, String> {
+    let calendar = state.store().create_calendar(&name, &color)?;
+    calendar_changed(&app);
+    Ok(calendar)
+}
+
+#[tauri::command]
+fn update_calendar(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+    color: String,
+    visible: bool,
+) -> Result<CalendarInfo, String> {
+    let calendar = state.store().update_calendar(&id, &name, &color, visible)?;
+    calendar_changed(&app);
+    Ok(calendar)
+}
+
+/// Delete a calendar, moving its events to `move_to` or (if `None`) deleting them.
+#[tauri::command]
+fn delete_calendar(app: AppHandle, state: State<'_, AppState>, id: String, move_to: Option<String>) -> Result<(), String> {
+    state.store().delete_calendar(&id, move_to.as_deref())?;
+    calendar_changed(&app);
+    Ok(())
+}
+
 /// Largest .ics file Hodie will import.
 const MAX_IMPORT_BYTES: u64 = 50 * 1024 * 1024;
 
-/// Import an .ics file the user picked. `time_zone` is the one the calendar
-/// is shown in, used for times in the file that don't name a time zone.
+/// Import an .ics file the user picked into a calendar (`None` = a new
+/// calendar named after the file). `time_zone` is the one the calendar is
+/// shown in, used for times in the file that don't name a time zone.
 #[tauri::command]
 fn import_ics(
     app: AppHandle,
     state: State<'_, AppState>,
     path: String,
     time_zone: Option<String>,
+    calendar_id: Option<String>,
 ) -> Result<ImportSummary, String> {
     let size = std::fs::metadata(&path).map_err(|e| format!("Couldn't open the file: {e}"))?.len();
     if size > MAX_IMPORT_BYTES {
@@ -208,16 +244,16 @@ fn import_ics(
     let bytes = std::fs::read(&path).map_err(|e| format!("Couldn't read the file: {e}"))?;
     let text = String::from_utf8_lossy(&bytes);
     let time_zone = time_zone.unwrap_or_else(calendar::system_time_zone);
-    let summary = state.store().import_ics(&text, &time_zone, now_ms())?;
+    let summary = state.store().import_ics(&text, &time_zone, calendar_id.as_deref(), now_ms())?;
     calendar_changed(&app);
     Ok(summary)
 }
 
-/// Save the whole calendar as an .ics file where the user chose. Returns how
-/// many events were saved.
+/// Save one calendar (or all, for `None`) as an .ics file where the user
+/// chose. Returns how many events were saved.
 #[tauri::command]
-fn export_ics(state: State<'_, AppState>, path: String) -> Result<usize, String> {
-    let (text, count) = state.store().export_ics(now_ms());
+fn export_ics(state: State<'_, AppState>, path: String, calendar_id: Option<String>) -> Result<usize, String> {
+    let (text, count) = state.store().export_ics(calendar_id.as_deref(), now_ms())?;
     std::fs::write(&path, text).map_err(|e| format!("Couldn't save the file: {e}"))?;
     Ok(count)
 }
@@ -345,6 +381,10 @@ pub fn run() {
             delete_occurrence,
             import_ics,
             export_ics,
+            list_calendars,
+            create_calendar,
+            update_calendar,
+            delete_calendar,
             due_reminders,
             dismiss_reminder,
             dismiss_all_reminders,

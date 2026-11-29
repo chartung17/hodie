@@ -14,7 +14,9 @@ import "./styles.css";
 import { invoke } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open, save } from "@tauri-apps/plugin-dialog";
+import { fillCalendarSelect, onCalendarsChanged, reloadCalendars, textColorFor } from "./calendars";
 import { openExisting, openNew, type FormValues } from "./editor";
+import "./sidebar";
 import { localDate, localTime } from "./recurrence";
 import { byId, el, followColorScheme, keepInSync, type ImportSummary, type Occurrence } from "./shared";
 
@@ -48,6 +50,8 @@ function toCalendarEvent(o: Occurrence): CalendarEvent {
     start: o.start,
     end: o.end,
     allDay: o.allDay,
+    color: o.color,
+    contrastColor: textColorFor(o.color),
     extendedProps: { eventId: o.eventId, originalStart: o.originalStart, recurring: o.recurring },
   };
 }
@@ -138,7 +142,12 @@ const calendar = new Calendar(byId("calendar"), {
 });
 calendar.render();
 
-void keepInSync("calendar-changed", () => calendar.refetchEvents());
+// Events and calendars change together (e.g. a calendar's color or
+// visibility), so refresh both.
+void keepInSync("calendar-changed", async () => {
+  await reloadCalendars();
+  calendar.refetchEvents();
+});
 
 // ---- Settings ----------------------------------------------------------------
 
@@ -149,6 +158,7 @@ const settingsError = byId<HTMLParagraphElement>("settings-error");
 function openSettings(): void {
   settingsError.hidden = true;
   ioResult.hidden = true;
+  fillIoSelects();
   isEnabled()
     .then((on) => {
       autostart.checked = on;
@@ -177,6 +187,16 @@ byId<HTMLButtonElement>("settings-close").addEventListener("click", () => settin
 const importButton = byId<HTMLButtonElement>("import-ics");
 const exportButton = byId<HTMLButtonElement>("export-ics");
 const ioResult = byId<HTMLDivElement>("io-result");
+const importInto = byId<HTMLSelectElement>("import-into");
+const exportWhich = byId<HTMLSelectElement>("export-which");
+const NEW_CALENDAR = "__new__";
+const ALL_CALENDARS = "__all__";
+
+function fillIoSelects(): void {
+  fillCalendarSelect(importInto, [[NEW_CALENDAR, "A new calendar"]]);
+  fillCalendarSelect(exportWhich, [[ALL_CALENDARS, "All calendars"]]);
+}
+onCalendarsChanged(fillIoSelects);
 const ICS_FILTERS = [{ name: "Calendar files", extensions: ["ics", "ical", "icalendar", "ifb"] }];
 
 function plural(n: number, word: string): string {
@@ -210,7 +230,12 @@ importButton.addEventListener("click", () =>
     const s = await invoke<ImportSummary>("import_ics", {
       path,
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      calendarId: importInto.value === NEW_CALENDAR ? null : importInto.value,
     });
+    // Leave the menu on the calendar that was just used (which may be new,
+    // so load the list first).
+    await reloadCalendars();
+    importInto.value = s.calendarId;
     const parts = [`Imported ${plural(s.added, "new event")}`];
     if (s.updated > 0) parts.push(`updated ${plural(s.updated, "event")}`);
     const lines = [parts.join(" and ") + "."];
@@ -222,13 +247,18 @@ importButton.addEventListener("click", () =>
 
 exportButton.addEventListener("click", () =>
   busy(async () => {
+    const chosen = exportWhich.selectedOptions[0]?.textContent ?? "";
+    const name = exportWhich.value === ALL_CALENDARS ? "Hodie calendar" : `${chosen.replace(/[\\/:*?"<>|]/g, "")} calendar`;
     const path = await save({
-      defaultPath: `Hodie calendar ${localDate(new Date())}.ics`,
+      defaultPath: `${name} ${localDate(new Date())}.ics`,
       filters: ICS_FILTERS,
       title: "Export calendar",
     });
     if (!path) return;
-    const count = await invoke<number>("export_ics", { path });
+    const count = await invoke<number>("export_ics", {
+      path,
+      calendarId: exportWhich.value === ALL_CALENDARS ? null : exportWhich.value,
+    });
     showResult([`Saved ${plural(count, "event")} to ${path}.`]);
   }),
 );

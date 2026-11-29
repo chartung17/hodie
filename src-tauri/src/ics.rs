@@ -337,6 +337,8 @@ pub struct ParsedFile {
     pub warnings: Vec<String>,
     /// Events that couldn't be read at all.
     pub skipped: usize,
+    /// The calendar's name, if the file gives one (X-WR-CALNAME).
+    pub calendar_name: Option<String>,
 }
 
 const MAX_TITLE_CHARS: usize = crate::calendar::MAX_TITLE_CHARS;
@@ -360,6 +362,12 @@ pub fn read_events(text: &str, default_tz: Tz) -> Result<ParsedFile, String> {
     if !loose.children.is_empty() {
         calendars.push(&loose);
     }
+
+    result.calendar_name = calendars
+        .first()
+        .and_then(|c| c.text("X-WR-CALNAME"))
+        .map(|n| n.trim().to_string())
+        .filter(|n| !n.is_empty());
 
     let mut unknown_zones = BTreeSet::new();
     for calendar in calendars {
@@ -507,6 +515,8 @@ fn read_event(vevent: &Component, zones: &mut TzResolver, default_tz: Tz) -> Opt
         series_id: None,
         original_start: None,
         uid,
+        // Set when the event is added to a calendar.
+        calendar_id: String::new(),
     };
     Some((ImportedEvent { event, recurrence_id, cancelled }, rule_dropped, has_rdate))
 }
@@ -515,13 +525,13 @@ fn read_event(vevent: &Component, zones: &mut TzResolver, default_tz: Tz) -> Opt
 
 /// Write events as an .ics file. Changed single occurrences are written with
 /// their series' UID and a RECURRENCE-ID, as the standard expects.
-pub fn write_calendar(events: &[Event], now: Millis) -> String {
+pub fn write_calendar(events: &[Event], name: &str, now: Millis) -> String {
     let mut out = Writer::default();
     out.line("BEGIN:VCALENDAR");
     out.line("VERSION:2.0");
     out.line("PRODID:-//Hodie//Hodie Calendar//EN");
     out.line("CALSCALE:GREGORIAN");
-    out.line("X-WR-CALNAME:Hodie");
+    out.line(&format!("X-WR-CALNAME:{}", escape(name)));
 
     // Time zone definitions, for apps that need them.
     let year = utc_from_ms(now).year();
@@ -951,6 +961,7 @@ mod tests {
             series_id: None,
             original_start: None,
             uid: None,
+            calendar_id: "cal".into(),
         };
         let exception = Event {
             id: "b".into(),
@@ -984,7 +995,7 @@ mod tests {
     #[test]
     fn export_then_import_round_trip() {
         let events = sample_events();
-        let text = write_calendar(&events, 0);
+        let text = write_calendar(&events, "Hodie", 0);
         let back = read(&text);
         assert_eq!(back.events.len(), 3);
         assert!(back.warnings.is_empty(), "{:?}", back.warnings);

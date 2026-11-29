@@ -24,6 +24,8 @@ Windows, macOS and Linux, built around **reminders you can rely on**.
 
 - Month, week, day and list views. Click an empty day or time to add an
   event; click an event to change or delete it
+- Several calendars (e.g. Personal, Work, Family), each with its own color,
+  shown or hidden with a checkbox. Hidden calendars still give reminders
 - Timed and all-day events, with notes
 - Repeating events: daily, weekly (on chosen days), monthly (on a date, the
   nth weekday or the last weekday), yearly; every N days/weeks/months/years;
@@ -39,8 +41,9 @@ Windows, macOS and Linux, built around **reminders you can rely on**.
 - Only one copy runs at a time. Opening it again just brings up the
   existing window
 - Import events from an .ics file (from VueMinder, Google Calendar, Outlook,
-  Apple Calendar, Thunderbird, ...) and export all events to one. Importing
-  the same file again updates those events instead of adding copies
+  Apple Calendar, Thunderbird, ...) into a calendar of your choice or a new
+  one, and export one calendar or all of them. Importing the same file again
+  updates those events instead of adding copies
 - Light and dark mode, following your system setting
 
 ## How reminders work
@@ -132,6 +135,7 @@ index.html, src/main.ts            Main window: the calendar (FullCalendar)
 src/editor.ts                      The event editor
 src/recurrence.ts                  Repeat options <-> iCalendar repeat rules
 src/dialogs.ts                     Small question dialogs
+src/calendars.ts, src/sidebar.ts   The list of calendars and the sidebar
 reminders.html, src/reminders.ts   The always-on-top reminders window
 src/shared.ts, src/styles.css      Shared types, helpers and styles
 src-tauri/src/lib.rs               App setup: tray, windows, plugins, commands
