@@ -156,6 +156,7 @@ mod tests {
             reminders: reminders.to_vec(),
             series_id: None,
             original_start: None,
+            uid: None,
         }
     }
 

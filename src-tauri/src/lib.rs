@@ -3,6 +3,7 @@
 
 mod calendar;
 mod reminders;
+mod ics;
 mod store;
 
 use calendar::{EventDetails, EventInput, Millis, Occurrence, now_ms};
@@ -10,7 +11,7 @@ use reminders::DueReminder;
 use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
-use store::CalendarStore;
+use store::{CalendarStore, ImportSummary};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
@@ -188,6 +189,39 @@ fn delete_occurrence(
     Ok(())
 }
 
+/// Largest .ics file Hodie will import.
+const MAX_IMPORT_BYTES: u64 = 50 * 1024 * 1024;
+
+/// Import an .ics file the user picked. `time_zone` is the one the calendar
+/// is shown in, used for times in the file that don't name a time zone.
+#[tauri::command]
+fn import_ics(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+    time_zone: Option<String>,
+) -> Result<ImportSummary, String> {
+    let size = std::fs::metadata(&path).map_err(|e| format!("Couldn't open the file: {e}"))?.len();
+    if size > MAX_IMPORT_BYTES {
+        return Err("That file is too large to import (over 50 MB).".into());
+    }
+    let bytes = std::fs::read(&path).map_err(|e| format!("Couldn't read the file: {e}"))?;
+    let text = String::from_utf8_lossy(&bytes);
+    let time_zone = time_zone.unwrap_or_else(calendar::system_time_zone);
+    let summary = state.store().import_ics(&text, &time_zone, now_ms())?;
+    calendar_changed(&app);
+    Ok(summary)
+}
+
+/// Save the whole calendar as an .ics file where the user chose. Returns how
+/// many events were saved.
+#[tauri::command]
+fn export_ics(state: State<'_, AppState>, path: String) -> Result<usize, String> {
+    let (text, count) = state.store().export_ics(now_ms());
+    std::fs::write(&path, text).map_err(|e| format!("Couldn't save the file: {e}"))?;
+    Ok(count)
+}
+
 /// Reminders that are due right now, oldest first.
 #[tauri::command]
 fn due_reminders(state: State<'_, AppState>) -> Vec<DueReminder> {
@@ -262,6 +296,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_window(app, MAIN_WINDOW);
         }))
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             Some(vec![AUTOSTART_FLAG]),
@@ -308,6 +343,8 @@ pub fn run() {
             update_occurrence,
             delete_event,
             delete_occurrence,
+            import_ics,
+            export_ics,
             due_reminders,
             dismiss_reminder,
             dismiss_all_reminders,

@@ -2,11 +2,16 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Permissions for Hodie's windows",
-  "windows": ["main", "reminders"],
+  "windows": [
+    "main",
+    "reminders"
+  ],
   "permissions": [
     "core:default",
     "autostart:allow-enable",
     "autostart:allow-disable",
-    "autostart:allow-is-enabled"
+    "autostart:allow-is-enabled",
+    "dialog:allow-open",
+    "dialog:allow-save"
   ]
 }
