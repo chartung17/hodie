@@ -4,6 +4,7 @@
 use crate::calendar::{
     self, Event, EventDetails, EventInput, MINUTE_MS, Millis, Occurrence, local_to_utc, parse_local, utc_from_ms,
 };
+use crate::ics;
 use crate::reminders::{self, DueReminder, Found, MAX_SNOOZE_MINUTES, ReminderInstance};
 use chrono::{Duration, NaiveDateTime, Timelike};
 use chrono_tz::Tz;
@@ -23,6 +24,16 @@ const STORE_VERSION: u32 = 2;
 const KEEP_DISMISSED_MS: Millis = 30 * 24 * 60 * MINUTE_MS;
 /// Save "checked until" at least this often even when nothing else changed.
 const SAVE_PROGRESS_EVERY_MS: Millis = 5 * MINUTE_MS;
+
+/// What happened during an import, to tell the user.
+#[derive(Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportSummary {
+    pub added: usize,
+    pub updated: usize,
+    pub skipped: usize,
+    pub warnings: Vec<String>,
+}
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -167,6 +178,7 @@ impl CalendarStore {
             reminders: v.reminders,
             series_id: None,
             original_start: None,
+            uid: None,
         };
         let details = event.details();
         let id = event.id.clone();
@@ -274,6 +286,7 @@ impl CalendarStore {
             reminders: v.reminders,
             series_id: Some(series_id.to_string()),
             original_start: Some(original),
+            uid: None,
         };
         let details = event.details();
         match existing {
@@ -327,6 +340,128 @@ impl CalendarStore {
             .reminders
             .retain(|r| !removed.contains(&r.event_id) && !r.same_occurrence(series_id, original));
         self.save()
+    }
+
+    // ---- Import and export -----------------------------------------------------
+
+    /// Import events from an .ics file's text. Events whose UID matches one
+    /// already in the calendar (e.g. from importing the same file before)
+    /// are updated instead of added again. `default_time_zone` is used for
+    /// times that don't say which time zone they're in.
+    pub fn import_ics(&mut self, text: &str, default_time_zone: &str, now: Millis) -> Result<ImportSummary, String> {
+        let tz: Tz = default_time_zone.parse().unwrap_or(Tz::UTC);
+        let parsed = ics::read_events(text, tz)?;
+        let mut summary = ImportSummary { skipped: parsed.skipped, warnings: parsed.warnings, ..Default::default() };
+        let mut changed_ids = Vec::new();
+
+        // Whole events first, then changed single occurrences (which need
+        // their repeating event to exist).
+        let (whole, singles): (Vec<_>, Vec<_>) = parsed.events.into_iter().partition(|e| e.recurrence_id.is_none());
+
+        for imported in whole {
+            if imported.cancelled {
+                summary.skipped += 1;
+                continue;
+            }
+            let mut event = imported.event;
+            let existing = event
+                .uid
+                .as_deref()
+                .and_then(|uid| self.data.events.iter().position(|e| e.series_id.is_none() && e.uid() == uid));
+            match existing {
+                Some(i) => {
+                    event.id = self.data.events[i].id.clone();
+                    changed_ids.push(event.id.clone());
+                    self.data.events[i] = event;
+                    summary.updated += 1;
+                }
+                None => {
+                    event.id = new_id();
+                    changed_ids.push(event.id.clone());
+                    self.data.events.push(event);
+                    summary.added += 1;
+                }
+            }
+        }
+
+        for imported in singles {
+            let Some(original) = imported.recurrence_id else { continue };
+            let series = imported.event.uid.as_deref().and_then(|uid| {
+                self.data
+                    .events
+                    .iter()
+                    .find(|e| e.series_id.is_none() && e.recurrence.is_some() && e.uid() == uid)
+                    .map(|e| (e.id.clone(), e.tz()))
+            });
+            let mut event = imported.event;
+            // It belongs to the repeating event now, not to its UID.
+            event.uid = None;
+
+            let Some((series_id, series_tz)) = series else {
+                // Its repeating event isn't here: keep it as a one-time event.
+                if imported.cancelled {
+                    summary.skipped += 1;
+                } else {
+                    event.id = new_id();
+                    changed_ids.push(event.id.clone());
+                    self.data.events.push(event);
+                    summary.added += 1;
+                }
+                continue;
+            };
+            // The original start, in the repeating event's time zone.
+            let original = if event.tz() == series_tz {
+                original
+            } else {
+                local_to_utc(event.tz(), original).with_timezone(&series_tz).naive_local()
+            };
+            let existing = self
+                .data
+                .events
+                .iter()
+                .position(|e| e.series_id.as_deref() == Some(series_id.as_str()) && e.original_start == Some(original));
+
+            if imported.cancelled {
+                // A cancelled occurrence: delete it from the series.
+                if let Some(i) = existing {
+                    self.data.events.remove(i);
+                }
+                if let Ok(i) = self.index_of(&series_id)
+                    && !self.data.events[i].exdates.contains(&original)
+                {
+                    self.data.events[i].exdates.push(original);
+                }
+                summary.updated += 1;
+                continue;
+            }
+            event.series_id = Some(series_id);
+            event.original_start = Some(original);
+            match existing {
+                Some(i) => {
+                    event.id = self.data.events[i].id.clone();
+                    changed_ids.push(event.id.clone());
+                    self.data.events[i] = event;
+                    summary.updated += 1;
+                }
+                None => {
+                    event.id = new_id();
+                    changed_ids.push(event.id.clone());
+                    self.data.events.push(event);
+                    summary.added += 1;
+                }
+            }
+        }
+
+        for id in changed_ids {
+            self.catch_up(&id, now);
+        }
+        self.save()?;
+        Ok(summary)
+    }
+
+    /// The whole calendar as .ics text, and how many events it contains.
+    pub fn export_ics(&self, now: Millis) -> (String, usize) {
+        (ics::write_calendar(&self.data.events, now), self.data.events.len())
     }
 
     // ---- Reminders -----------------------------------------------------------
@@ -502,6 +637,7 @@ impl CalendarStore {
                 reminders: vec![0],
                 series_id: None,
                 original_start: None,
+                uid: None,
             };
             let remind_at = local_to_utc(tz, start).timestamp_millis();
             if !old.dismissed && old.remind_at <= now {
@@ -759,6 +895,90 @@ mod tests {
         assert!(store.due(at("2026-12-01T07:45")).is_empty());
     }
 
+    const SAMPLE_ICS: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n\
+        BEGIN:VEVENT\r\nUID:series-1\r\nDTSTART;TZID=America/Chicago:20261201T080000\r\n\
+        DTEND;TZID=America/Chicago:20261201T090000\r\nRRULE:FREQ=DAILY;COUNT=5\r\nSUMMARY:Daily\r\n\
+        BEGIN:VALARM\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\nEND:VEVENT\r\n\
+        BEGIN:VEVENT\r\nUID:series-1\r\nRECURRENCE-ID;TZID=America/Chicago:20261202T080000\r\n\
+        DTSTART;TZID=America/Chicago:20261202T100000\r\nDTEND;TZID=America/Chicago:20261202T110000\r\nSUMMARY:Moved\r\nEND:VEVENT\r\n\
+        BEGIN:VEVENT\r\nUID:series-1\r\nRECURRENCE-ID;TZID=America/Chicago:20261204T080000\r\nSTATUS:CANCELLED\r\n\
+        DTSTART;TZID=America/Chicago:20261204T080000\r\nSUMMARY:Daily\r\nEND:VEVENT\r\n\
+        BEGIN:VEVENT\r\nUID:one-time\r\nDTSTART:20261203T150000Z\r\nDTEND:20261203T160000Z\r\nSUMMARY:Lunch\r\nEND:VEVENT\r\n\
+        END:VCALENDAR\r\n";
+
+    fn titles_between(store: &CalendarStore, from: &str, to: &str) -> Vec<(String, String)> {
+        let mut list: Vec<(String, String)> =
+            store.occurrences(at(from), at(to)).into_iter().map(|o| (o.start, o.title)).collect();
+        list.sort();
+        list
+    }
+
+    #[test]
+    fn importing_an_ics_file() {
+        let mut store = CalendarStore::in_memory(0);
+        let summary = store.import_ics(SAMPLE_ICS, TZ, 0).unwrap();
+        assert_eq!(summary, ImportSummary { added: 3, updated: 1, skipped: 0, warnings: vec![] });
+
+        let titles: Vec<String> =
+            titles_between(&store, "2026-12-01T00:00", "2026-12-07T00:00").into_iter().map(|(_, t)| t).collect();
+        // Dec 1 Daily, Dec 2 Moved, Dec 3 Daily + Lunch, Dec 4 cancelled, Dec 5 Daily.
+        assert_eq!(titles, ["Daily", "Moved", "Daily", "Lunch", "Daily"]);
+    }
+
+    #[test]
+    fn importing_the_same_file_again_updates_instead_of_duplicating() {
+        let mut store = CalendarStore::in_memory(0);
+        store.import_ics(SAMPLE_ICS, TZ, 0).unwrap();
+        let before = titles_between(&store, "2026-12-01T00:00", "2026-12-07T00:00");
+
+        let changed = SAMPLE_ICS.replace("SUMMARY:Lunch", "SUMMARY:Lunch with Sam");
+        let summary = store.import_ics(&changed, TZ, 0).unwrap();
+        assert_eq!(summary.added, 0);
+        let after = titles_between(&store, "2026-12-01T00:00", "2026-12-07T00:00");
+        assert_eq!(after.len(), before.len());
+        assert!(after.iter().any(|(_, t)| t == "Lunch with Sam"));
+    }
+
+    #[test]
+    fn exported_calendar_imports_into_a_new_calendar_unchanged() {
+        let mut store = CalendarStore::in_memory(0);
+        store.import_ics(SAMPLE_ICS, TZ, 0).unwrap();
+        store.create_event(&timed("Gym", "2026-12-01T18:00", "2026-12-01T19:00", Some("FREQ=WEEKLY;BYDAY=TU,TH"), &[30]), TZ, 0).unwrap();
+        let (text, count) = store.export_ics(0);
+        assert_eq!(count, 4);
+
+        let mut copy = CalendarStore::in_memory(0);
+        copy.import_ics(&text, TZ, 0).unwrap();
+        assert_eq!(
+            titles_between(&copy, "2026-11-01T00:00", "2027-01-01T00:00"),
+            titles_between(&store, "2026-11-01T00:00", "2027-01-01T00:00")
+        );
+
+        // ...and importing it back into the original changes nothing.
+        let summary = store.import_ics(&text, TZ, 0).unwrap();
+        assert_eq!(summary.added, 0);
+        assert_eq!(store.data.events.len(), 4);
+    }
+
+    #[test]
+    fn imported_events_get_reminders() {
+        let now = at("2026-12-01T07:00");
+        let mut store = CalendarStore::in_memory(now);
+        store.import_ics(SAMPLE_ICS, TZ, now).unwrap();
+        store.check_reminders(at("2026-12-01T07:45")).unwrap();
+        assert_eq!(due_titles(&store, at("2026-12-01T07:45")), ["Daily"]);
+    }
+
+    #[test]
+    fn a_changed_occurrence_without_its_series_becomes_a_one_time_event() {
+        let mut store = CalendarStore::in_memory(0);
+        let text = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:missing\nRECURRENCE-ID:20261202T140000Z\n\
+            DTSTART:20261202T160000Z\nSUMMARY:Orphan\nEND:VEVENT\nEND:VCALENDAR\n";
+        let summary = store.import_ics(text, TZ, 0).unwrap();
+        assert_eq!(summary.added, 1);
+        assert_eq!(titles_between(&store, "2026-12-02T00:00", "2026-12-03T00:00").len(), 1);
+    }
+
     fn temp_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("hodie-test-{name}-{}", new_id()));
         fs::create_dir_all(&dir).unwrap();
@@ -821,3 +1041,4 @@ mod tests {
         let _ = fs::remove_dir_all(dir);
     }
 }
+

@@ -3,8 +3,8 @@
 *Hodie* (Latin for "today") is a free, open-source desktop calendar for
 Windows, macOS and Linux, built around **reminders you can rely on**.
 
-> **Status: early development.** The calendar, repeating events and reminders
-> work. ICS import/export and Google Calendar sync are still to come.
+> **Status: early development.** The calendar, repeating events, reminders and
+> ICS import/export work. Google Calendar sync is still to come.
 
 ## Goals
 
@@ -38,6 +38,9 @@ Windows, macOS and Linux, built around **reminders you can rely on**.
   hidden in the tray
 - Only one copy runs at a time. Opening it again just brings up the
   existing window
+- Import events from an .ics file (from VueMinder, Google Calendar, Outlook,
+  Apple Calendar, Thunderbird, ...) and export all events to one. Importing
+  the same file again updates those events instead of adding copies
 - Light and dark mode, following your system setting
 
 ## How reminders work
@@ -81,7 +84,9 @@ a named time zone, plus a standard repeat rule), so a daily 8:00 event stays at
 3. WebView2 is already part of Windows 10 and 11, so there's nothing to install.
 
 For macOS and Linux prerequisites, see
-[Tauri's guide](https://v2.tauri.app/start/prerequisites/).
+[Tauri's guide](https://v2.tauri.app/start/prerequisites/). On Linux, the
+Open/Save dialogs use your desktop's standard file dialog service
+(xdg-desktop-portal), which GNOME and KDE include.
 
 ### Run it
 
@@ -133,6 +138,7 @@ src-tauri/src/lib.rs               App setup: tray, windows, plugins, commands
 src-tauri/src/calendar.rs          Events, time zones, expanding repeats
 src-tauri/src/reminders.rs         Finding reminders whose time has come
 src-tauri/src/store.rs             Saving and changing events and reminders
+src-tauri/src/ics.rs               Reading and writing .ics files
 src-tauri/tauri.conf.json          App and window configuration
 .github/workflows/                 CI and release pipelines
 ```

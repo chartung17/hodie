@@ -99,9 +99,18 @@ pub struct Event {
     /// ...and the original start of the occurrence it replaces.
     #[serde(default)]
     pub original_start: Option<NaiveDateTime>,
+    /// The iCalendar UID of an imported event, so importing the same file
+    /// again updates it instead of adding a copy. See `Event::uid`.
+    #[serde(default)]
+    pub uid: Option<String>,
 }
 
 impl Event {
+    /// The event's iCalendar UID: the imported one, or one made from its id.
+    pub fn uid(&self) -> String {
+        self.uid.clone().unwrap_or_else(|| format!("{}@hodie", self.id))
+    }
+
     pub fn tz(&self) -> Tz {
         self.time_zone.parse().unwrap_or(Tz::UTC)
     }
@@ -316,7 +325,7 @@ impl EventInput {
 
         let recurrence = match self.recurrence.as_deref().map(str::trim) {
             None | Some("") => None,
-            Some(rule) => Some(normalize_rule(rule, tz, start)?),
+            Some(rule) => Some(normalize_rule(rule, tz, start, false)?),
         };
 
         Ok(ValidInput { title, notes: self.notes.clone(), all_day: self.all_day, start, end, recurrence, reminders })
@@ -353,28 +362,38 @@ fn parse_rule(rule: &str) -> Result<RRule<Unvalidated>, String> {
     rule.parse::<RRule<Unvalidated>>().map_err(|e| e.to_string())
 }
 
-/// Check a repeat rule made by the editor and put it in standard form:
-/// - only daily, weekly, monthly and yearly repeats are allowed;
+/// Check a repeat rule and put it in standard form:
+/// - only daily, weekly, monthly and yearly repeats are allowed (imported
+///   rules may also repeat hourly);
 /// - an end date given as just a date (`UNTIL=20261231`) becomes the end of
-///   that day in the event's time zone, written in UTC as the standard requires.
-fn normalize_rule(rule: &str, tz: Tz, start: NaiveDateTime) -> Result<String, String> {
+///   that day in the event's time zone, and an end time without a time zone
+///   is read in the event's time zone. Both are then written in UTC, as the
+///   standard requires.
+pub fn normalize_rule(rule: &str, tz: Tz, start: NaiveDateTime, imported: bool) -> Result<String, String> {
+    let rule = rule.trim();
     let rule = rule.strip_prefix("RRULE:").unwrap_or(rule);
     let mut parts = Vec::new();
     let mut freq_ok = false;
-    for part in rule.split(';').filter(|p| !p.is_empty()) {
+    for part in rule.split(';').filter(|p| !p.trim().is_empty()) {
         let (key, value) = part.split_once('=').ok_or("That repeat rule isn't valid.")?;
         let key = key.trim().to_ascii_uppercase();
         let value = value.trim();
         match key.as_str() {
             "FREQ" => {
-                freq_ok = matches!(value.to_ascii_uppercase().as_str(), "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY");
-                parts.push(format!("FREQ={}", value.to_ascii_uppercase()));
+                let freq = value.to_ascii_uppercase();
+                freq_ok = matches!(freq.as_str(), "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY")
+                    || (imported && freq == "HOURLY");
+                parts.push(format!("FREQ={freq}"));
             }
             "UNTIL" if value.len() == 8 => {
                 let day = NaiveDate::parse_from_str(value, "%Y%m%d").map_err(|_| "That repeat end date isn't valid.")?;
                 let end_of_day = day.and_hms_opt(23, 59, 59).unwrap_or_default();
-                let utc = local_to_utc(tz, end_of_day);
-                parts.push(format!("UNTIL={}", utc.format("%Y%m%dT%H%M%SZ")));
+                parts.push(format!("UNTIL={}", local_to_utc(tz, end_of_day).format("%Y%m%dT%H%M%SZ")));
+            }
+            "UNTIL" if value.len() == 15 => {
+                let local = NaiveDateTime::parse_from_str(value, "%Y%m%dT%H%M%S")
+                    .map_err(|_| "That repeat end date isn't valid.")?;
+                parts.push(format!("UNTIL={}", local_to_utc(tz, local).format("%Y%m%dT%H%M%SZ")));
             }
             _ => parts.push(format!("{key}={value}")),
         }
@@ -421,6 +440,7 @@ mod tests {
             reminders: vec![15],
             series_id: None,
             original_start: None,
+            uid: None,
         }
     }
 
@@ -486,7 +506,7 @@ mod tests {
 
     #[test]
     fn until_date_is_normalized_to_end_of_that_day() {
-        let rule = normalize_rule("FREQ=DAILY;UNTIL=20261205", chicago(), local("2026-12-01T08:00")).unwrap();
+        let rule = normalize_rule("FREQ=DAILY;UNTIL=20261205", chicago(), local("2026-12-01T08:00"), false).unwrap();
         // 23:59:59 on Dec 5 in Chicago (UTC-6) is 05:59:59 UTC on Dec 6.
         assert_eq!(rule, "FREQ=DAILY;UNTIL=20261206T055959Z");
 
@@ -497,11 +517,19 @@ mod tests {
     }
 
     #[test]
+    fn local_until_time_is_converted_to_utc() {
+        let rule = normalize_rule("FREQ=WEEKLY;UNTIL=20261215T080000", chicago(), local("2026-12-01T08:00"), true).unwrap();
+        assert_eq!(rule, "FREQ=WEEKLY;UNTIL=20261215T140000Z");
+    }
+
+    #[test]
     fn rejects_bad_rules() {
         let start = local("2026-12-01T08:00");
-        assert!(normalize_rule("FREQ=HOURLY", chicago(), start).is_err());
-        assert!(normalize_rule("FREQ=DAILY;BYDAY=XX", chicago(), start).is_err());
-        assert!(normalize_rule("nonsense", chicago(), start).is_err());
+        assert!(normalize_rule("FREQ=HOURLY", chicago(), start, false).is_err());
+        assert!(normalize_rule("FREQ=HOURLY", chicago(), start, true).is_ok(), "allowed when imported");
+        assert!(normalize_rule("FREQ=MINUTELY", chicago(), start, true).is_err());
+        assert!(normalize_rule("FREQ=DAILY;BYDAY=XX", chicago(), start, false).is_err());
+        assert!(normalize_rule("nonsense", chicago(), start, false).is_err());
     }
 
     fn input(all_day: bool, start: &str, end: &str) -> EventInput {

@@ -62,6 +62,14 @@ export interface DueReminder {
   showAt: number;
 }
 
+/** What happened during an import. */
+export interface ImportSummary {
+  added: number;
+  updated: number;
+  skipped: number;
+  warnings: string[];
+}
+
 /** Run `refresh` now and whenever `eventName` is sent from the Rust side. */
 export async function keepInSync(eventName: string, refresh: () => void | Promise<void>): Promise<void> {
   await listen(eventName, () => void refresh());

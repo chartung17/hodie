@@ -116,6 +116,20 @@
         Closing the window keeps Hodie running in the system tray, so your
         reminders still appear. To quit, right-click the tray icon.
       </p>
+
+      <h3 class="section">Import and export</h3>
+      <p class="muted small">
+        Bring in events from another calendar (VueMinder, Google Calendar,
+        Outlook and others can export .ics files), or save all of Hodie's
+        events as an .ics file. Importing the same file again updates those
+        events instead of adding copies.
+      </p>
+      <div class="button-row">
+        <button type="button" id="import-ics">Import .ics file…</button>
+        <button type="button" id="export-ics">Export to .ics file…</button>
+      </div>
+      <div id="io-result" class="io-result" hidden></div>
+
       <p id="settings-error" class="error" hidden></p>
       <div class="actions">
         <span class="spacer"></span>

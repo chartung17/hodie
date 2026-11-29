@@ -13,9 +13,10 @@ import "./styles.css";
 
 import { invoke } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { openExisting, openNew, type FormValues } from "./editor";
 import { localDate, localTime } from "./recurrence";
-import { byId, followColorScheme, keepInSync, type Occurrence } from "./shared";
+import { byId, el, followColorScheme, keepInSync, type ImportSummary, type Occurrence } from "./shared";
 
 followColorScheme();
 
@@ -147,6 +148,7 @@ const settingsError = byId<HTMLParagraphElement>("settings-error");
 
 function openSettings(): void {
   settingsError.hidden = true;
+  ioResult.hidden = true;
   isEnabled()
     .then((on) => {
       autostart.checked = on;
@@ -169,3 +171,64 @@ autostart.addEventListener("change", async () => {
 });
 
 byId<HTMLButtonElement>("settings-close").addEventListener("click", () => settingsDialog.close());
+
+// ---- Import and export ---------------------------------------------------------
+
+const importButton = byId<HTMLButtonElement>("import-ics");
+const exportButton = byId<HTMLButtonElement>("export-ics");
+const ioResult = byId<HTMLDivElement>("io-result");
+const ICS_FILTERS = [{ name: "Calendar files", extensions: ["ics", "ical", "icalendar", "ifb"] }];
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+/** Show the outcome of an import or export under the buttons. */
+function showResult(lines: string[], isError = false): void {
+  ioResult.replaceChildren(...lines.map((line, i) => el("p", i === 0 ? undefined : "muted small", line)));
+  ioResult.classList.toggle("error", isError);
+  ioResult.hidden = false;
+}
+
+/** Run an import or export with the buttons disabled. */
+async function busy(task: () => Promise<void>): Promise<void> {
+  importButton.disabled = exportButton.disabled = true;
+  try {
+    await task();
+  } catch (err) {
+    showResult([String(err)], true);
+  } finally {
+    importButton.disabled = exportButton.disabled = false;
+  }
+}
+
+importButton.addEventListener("click", () =>
+  busy(async () => {
+    const path = await open({ multiple: false, directory: false, filters: ICS_FILTERS, title: "Import calendar" });
+    if (typeof path !== "string") return;
+    showResult(["Importing…"]);
+    const s = await invoke<ImportSummary>("import_ics", {
+      path,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
+    const parts = [`Imported ${plural(s.added, "new event")}`];
+    if (s.updated > 0) parts.push(`updated ${plural(s.updated, "event")}`);
+    const lines = [parts.join(" and ") + "."];
+    if (s.skipped > 0) lines.push(`${plural(s.skipped, "item")} couldn't be imported (cancelled or missing a start time).`);
+    lines.push(...s.warnings);
+    showResult(lines);
+  }),
+);
+
+exportButton.addEventListener("click", () =>
+  busy(async () => {
+    const path = await save({
+      defaultPath: `Hodie calendar ${localDate(new Date())}.ics`,
+      filters: ICS_FILTERS,
+      title: "Export calendar",
+    });
+    if (!path) return;
+    const count = await invoke<number>("export_ics", { path });
+    showResult([`Saved ${plural(count, "event")} to ${path}.`]);
+  }),
+);
