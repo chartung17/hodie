@@ -157,6 +157,19 @@ void keepInSync("calendar-changed", async () => {
 const settingsDialog = byId<HTMLDialogElement>("settings");
 const autostart = byId<HTMLInputElement>("autostart");
 const settingsError = byId<HTMLParagraphElement>("settings-error");
+const closeAction = byId<HTMLSelectElement>("close-action");
+const closeHint = byId<HTMLParagraphElement>("close-hint");
+
+interface Settings {
+  closeToTray: boolean;
+}
+
+function showCloseHint(): void {
+  closeHint.textContent =
+    closeAction.value === "tray"
+      ? "Your reminders still appear. To quit, right-click the tray icon."
+      : "Reminders won't appear until you open Hodie again. You can still hide the window by minimizing it.";
+}
 
 function openSettings(): void {
   settingsError.hidden = true;
@@ -168,6 +181,12 @@ function openSettings(): void {
       autostart.disabled = false;
     })
     .catch(() => (autostart.disabled = true));
+  invoke<Settings>("get_settings")
+    .then((settings) => {
+      closeAction.value = settings.closeToTray ? "tray" : "quit";
+      showCloseHint();
+    })
+    .catch(() => {});
   settingsDialog.showModal();
 }
 
@@ -179,6 +198,17 @@ autostart.addEventListener("change", async () => {
   } catch (err) {
     autostart.checked = !autostart.checked;
     settingsError.textContent = `Couldn't change the startup setting: ${err}`;
+    settingsError.hidden = false;
+  }
+});
+
+closeAction.addEventListener("change", async () => {
+  showCloseHint();
+  try {
+    await invoke("set_settings", { settings: { closeToTray: closeAction.value === "tray" } });
+    settingsError.hidden = true;
+  } catch (err) {
+    settingsError.textContent = `Couldn't save the setting: ${err}`;
     settingsError.hidden = false;
   }
 });

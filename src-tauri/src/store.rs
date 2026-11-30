@@ -66,6 +66,24 @@ pub(crate) struct StoreData {
     pub google_account: Option<String>,
     #[serde(default)]
     pub pending_deletions: Vec<PendingDeletion>,
+    #[serde(default)]
+    pub settings: Settings,
+}
+
+/// App settings that Hodie keeps itself (starting at login is kept by the
+/// operating system instead).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Settings {
+    /// Closing the main window keeps Hodie running in the tray (`true`), or
+    /// quits it (`false`).
+    pub close_to_tray: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { close_to_tray: true }
+    }
 }
 
 pub struct CalendarStore {
@@ -804,6 +822,15 @@ impl CalendarStore {
         Ok(calendar)
     }
 
+    pub fn settings(&self) -> Settings {
+        self.data.settings.clone()
+    }
+
+    pub fn set_settings(&mut self, settings: Settings) -> Result<(), String> {
+        self.data.settings = settings;
+        self.save()
+    }
+
     pub fn google_account(&self) -> Option<String> {
         self.data.google_account.clone()
     }
@@ -1030,6 +1057,7 @@ fn new_data(now: Millis) -> StoreData {
         reminders: Vec::new(),
         google_account: None,
         pending_deletions: Vec::new(),
+        settings: Settings::default(),
     }
 }
 
@@ -1527,6 +1555,26 @@ mod tests {
         let store = CalendarStore::load(&dir, at("2026-12-01T09:00"));
         assert_eq!(due_titles(&store, at("2026-12-01T09:00")), ["Call"]);
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn close_setting_defaults_to_tray_and_is_saved() {
+        let dir = temp_dir("settings");
+        let now = at("2026-12-01T07:00");
+        {
+            let mut store = CalendarStore::load(&dir, now);
+            assert!(store.settings().close_to_tray);
+            store.set_settings(Settings { close_to_tray: false }).unwrap();
+        }
+        assert!(!CalendarStore::load(&dir, now).settings().close_to_tray);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn settings_missing_from_an_older_file_use_the_defaults() {
+        let data: StoreData =
+            serde_json::from_str(r#"{"version":2,"checkedUntil":0,"events":[],"reminders":[]}"#).unwrap();
+        assert!(data.settings.close_to_tray);
     }
 
     #[test]

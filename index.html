@@ -188,9 +188,15 @@
         <input id="autostart" type="checkbox" />
         Start Hodie when I log in
       </label>
-      <p class="muted small">
-        Closing the window keeps Hodie running in the system tray, so your
-        reminders still appear. To quit, right-click the tray icon.
+      <label class="field">
+        When I close the Hodie window
+        <select id="close-action">
+          <option value="tray">Keep running in the system tray</option>
+          <option value="quit">Quit Hodie</option>
+        </select>
+      </label>
+      <p id="close-hint" class="muted small">
+        Your reminders still appear. To quit, right-click the tray icon.
       </p>
 
       <h3 class="section">Google Calendar</h3>
