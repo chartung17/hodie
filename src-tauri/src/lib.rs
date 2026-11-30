@@ -302,7 +302,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let quit = MenuItem::with_id(app, "quit", "Quit Hodie", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &reminders, &separator, &quit])?;
 
-    let mut tray = TrayIconBuilder::with_id("main")
+    let tray = TrayIconBuilder::with_id("main")
         .tooltip("Hodie")
         .menu(&menu)
         // Left-click opens the app; right-click shows the menu.
@@ -322,10 +322,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             {
                 show_window(tray.app_handle(), MAIN_WINDOW);
             }
-        });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
+        })
+        // A simpler version of the logo that stays readable at tray size.
+        .icon(tauri::include_image!("icons/tray.png"));
     tray.build(app)?;
     Ok(())
 }

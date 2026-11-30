@@ -1,4 +1,9 @@
-# Hodie
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/wordmark-dark.svg">
+    <img src="assets/wordmark.svg" alt="Hodie" height="64">
+  </picture>
+</h1>
 
 *Hodie* (Latin for "today") is a free, open-source desktop calendar for
 Windows, macOS and Linux, built around **reminders you can rely on**.
@@ -198,6 +203,7 @@ src-tauri/src/store.rs             Saving and changing events and reminders
 src-tauri/src/ics.rs               Reading and writing .ics files
 src-tauri/src/google/              Google Calendar: sign-in, API, sync
 src/google.ts                      Google sign-in and sync status in Settings
+assets/                            The logo, and the script that draws it
 src-tauri/tauri.conf.json          App and window configuration
 .github/workflows/                 CI and release pipelines
 ```
