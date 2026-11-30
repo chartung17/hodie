@@ -198,6 +198,16 @@ fn delete_occurrence(
 }
 
 #[tauri::command]
+fn get_settings(state: State<'_, AppState>) -> store::Settings {
+    state.store().settings()
+}
+
+#[tauri::command]
+fn set_settings(state: State<'_, AppState>, settings: store::Settings) -> Result<(), String> {
+    state.store().set_settings(settings)
+}
+
+#[tauri::command]
 fn list_calendars(state: State<'_, AppState>) -> Vec<CalendarInfo> {
     state.store().calendars()
 }
@@ -375,11 +385,21 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing a window hides it; Hodie keeps running in the tray so
-            // reminders still appear. Quit from the tray menu.
+            // Closing a window normally hides it: Hodie keeps running in the
+            // tray so reminders still appear, and you quit from the tray menu.
+            // The "When I close the window" setting can make closing the main
+            // window quit instead. Closing the reminders window always just
+            // hides it.
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                let _ = window.hide();
+                let app = window.app_handle();
+                let quit = window.label() == MAIN_WINDOW
+                    && !app.state::<AppState>().store().settings().close_to_tray;
+                if quit {
+                    app.exit(0);
+                } else {
+                    let _ = window.hide();
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -392,6 +412,8 @@ pub fn run() {
             delete_occurrence,
             import_ics,
             export_ics,
+            get_settings,
+            set_settings,
             list_calendars,
             create_calendar,
             update_calendar,

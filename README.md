@@ -35,7 +35,8 @@ Windows, macOS and Linux, built around **reminders you can rely on**.
   9:00 AM" for all-day events, ...)
 - Reminders window with Dismiss, Snooze and Dismiss all
 - System tray icon (Open Hodie / Show reminders / Quit). Closing a window
-  hides it to the tray instead of quitting
+  hides it to the tray instead of quitting, or, if you prefer, closing the
+  main window can quit Hodie (in Settings)
 - "Start Hodie when I log in" setting (in Settings), which starts Hodie
   hidden in the tray
 - Only one copy runs at a time. Opening it again just brings up the
