@@ -2,12 +2,28 @@
 
 import { invoke } from "@tauri-apps/api/core";
 
+/** How a calendar is synced with Google Calendar. */
+export interface GoogleLink {
+  calendarId: string;
+  name: string;
+  /** A Google calendar you can only view (e.g. holidays). */
+  readOnly: boolean;
+  lastSynced: number | null;
+  lastError: string | null;
+}
+
 export interface CalendarInfo {
   id: string;
   name: string;
   /** "#rrggbb" */
   color: string;
   visible: boolean;
+  google: GoogleLink | null;
+}
+
+/** Whether events in this calendar can be added or changed. */
+export function isWritable(c: CalendarInfo | undefined): boolean {
+  return !!c && !c.google?.readOnly;
 }
 
 /** Colors offered for calendars (the same list the Rust side uses). */
@@ -69,7 +85,9 @@ export function defaultCalendarId(): string {
   } catch {
     // Not important.
   }
-  return (id && calendarById(id)?.id) ?? current[0]?.id ?? "";
+  const remembered = id ? calendarById(id) : undefined;
+  if (remembered && isWritable(remembered)) return remembered.id;
+  return current.find(isWritable)?.id ?? current[0]?.id ?? "";
 }
 
 export function rememberCalendar(id: string): void {
@@ -80,11 +98,19 @@ export function rememberCalendar(id: string): void {
   }
 }
 
-/** Fill a <select> with the calendars (plus optional extra choices first). */
-export function fillCalendarSelect(select: HTMLSelectElement, extra: [value: string, label: string][] = []): void {
+/**
+ * Fill a <select> with the calendars (plus optional extra choices first).
+ * `include` picks which calendars to list (default: all).
+ */
+export function fillCalendarSelect(
+  select: HTMLSelectElement,
+  extra: [value: string, label: string][] = [],
+  include: (c: CalendarInfo) => boolean = () => true,
+): void {
   const previous = select.value;
+  const listed = current.filter(include).map((c): [string, string] => [c.id, c.name]);
   select.replaceChildren(
-    ...[...extra, ...current.map((c): [string, string] => [c.id, c.name])].map(([value, label]) => {
+    ...[...extra, ...listed].map(([value, label]) => {
       const option = document.createElement("option");
       option.value = value;
       option.textContent = label;

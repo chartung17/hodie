@@ -29,6 +29,12 @@ rrule = "0.14"
 chrono = { version = "0.4", features = ["serde"] }
 windows-timezones = { version = "0.5", features = ["chrono-tz-0_10"] }
 tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+sha2 = "0.10"
+base64 = "0.22"
+getrandom = "0.3"
+tauri-plugin-opener = "2"
+reqwest = { version = "0.13", features = ["blocking", "json", "form"] }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

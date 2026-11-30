@@ -115,6 +115,14 @@ button:hover {
   filter: brightness(0.97);
 }
 
+input:disabled,
+select:disabled,
+textarea:disabled,
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 button.primary {
   background: var(--accent);
   border-color: var(--accent);
@@ -413,6 +421,31 @@ h3.section {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.calendar-sync {
+  color: var(--muted);
+  font-size: 0.85rem;
+  flex-shrink: 0;
+}
+
+.calendar-sync.error {
+  color: var(--danger);
+}
+
+.google-box p {
+  margin: 4px 0;
+}
+
+.google-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.google-choice {
+  margin-bottom: 6px;
 }
 
 .calendar-item button.icon {

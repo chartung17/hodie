@@ -67,7 +67,7 @@ pub fn utc_from_ms(ms: Millis) -> DateTime<Utc> {
     DateTime::from_timestamp_millis(ms).unwrap_or_default()
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Event {
     pub id: String,
@@ -106,6 +106,17 @@ pub struct Event {
     /// Which of Hodie's calendars the event is in.
     #[serde(default)]
     pub calendar_id: String,
+    /// Google Calendar's id for the event, once it has been synced.
+    #[serde(default)]
+    pub google_id: Option<String>,
+    /// Changed in Hodie since it was last sent to Google.
+    #[serde(default)]
+    pub dirty: bool,
+    /// When the event last changed (in Hodie, or on Google if that change
+    /// was the latest one). Used to decide which side wins when an event was
+    /// changed in both places.
+    #[serde(default)]
+    pub changed_at: Millis,
 }
 
 impl Event {
@@ -295,6 +306,37 @@ pub struct CalendarInfo {
     /// Shown on the calendar. Hidden calendars still give reminders.
     #[serde(default = "shown")]
     pub visible: bool,
+    /// Set if the calendar is synced with a Google calendar.
+    #[serde(default)]
+    pub google: Option<GoogleLink>,
+}
+
+/// How a Hodie calendar is linked to a Google calendar.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoogleLink {
+    /// Google's id for the calendar (often an email address).
+    pub calendar_id: String,
+    /// The Google calendar's name.
+    #[serde(default)]
+    pub name: String,
+    /// You can only view this Google calendar, not change it.
+    #[serde(default)]
+    pub read_only: bool,
+    /// The Google calendar's time zone, for times that don't name one.
+    #[serde(default)]
+    pub time_zone: String,
+    /// The Google calendar's default reminders (minutes before).
+    #[serde(default)]
+    pub default_reminders: Vec<i32>,
+    /// Google's bookmark for "changes since last time".
+    #[serde(default)]
+    pub sync_token: Option<String>,
+    #[serde(default)]
+    pub last_synced: Option<Millis>,
+    /// The last sync problem, if the last sync failed.
+    #[serde(default)]
+    pub last_error: Option<String>,
 }
 
 fn shown() -> bool {
@@ -492,6 +534,7 @@ mod tests {
             original_start: None,
             uid: None,
             calendar_id: "cal".into(),
+            ..Default::default()
         }
     }
 
