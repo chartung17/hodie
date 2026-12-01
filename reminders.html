@@ -13,7 +13,11 @@
       <p id="empty" class="muted" hidden>Nothing is due right now.</p>
       <p id="error" class="error" hidden></p>
       <footer class="footer">
-        <button id="dismiss-all" type="button">Dismiss all</button>
+        <div id="all-actions" class="reminder-actions">
+          <select id="snooze-all-for" title="Snooze all for"></select>
+          <button id="snooze-all" type="button">Snooze all</button>
+          <button id="dismiss-all" type="button">Dismiss all</button>
+        </div>
       </footer>
     </main>
   </body>

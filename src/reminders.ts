@@ -1,4 +1,5 @@
-// The reminders window: every reminder that is due, with Dismiss and Snooze.
+// The reminders window: every reminder that is due, with Dismiss and Snooze
+// (and Snooze all / Dismiss all when there's more than one).
 // It stays on top of other windows. Minimizing or closing it doesn't dismiss
 // or snooze anything; it pops up again when something new comes due.
 
@@ -10,7 +11,8 @@ followColorScheme();
 const list = byId<HTMLUListElement>("list");
 const empty = byId<HTMLParagraphElement>("empty");
 const error = byId<HTMLParagraphElement>("error");
-const dismissAll = byId<HTMLButtonElement>("dismiss-all");
+const allActions = byId<HTMLDivElement>("all-actions");
+const snoozeAllFor = byId<HTMLSelectElement>("snooze-all-for");
 
 /** Snooze choices, in minutes. */
 const SNOOZE_OPTIONS: [string, number][] = [
@@ -22,6 +24,15 @@ const SNOOZE_OPTIONS: [string, number][] = [
   ["4 hours", 240],
   ["1 day", 1440],
 ];
+
+function snoozeChoices(select: HTMLSelectElement): void {
+  for (const [label, minutes] of SNOOZE_OPTIONS) {
+    const option = el("option", undefined, label);
+    option.value = String(minutes);
+    select.append(option);
+  }
+}
+snoozeChoices(snoozeAllFor);
 
 const MINUTE = 60_000;
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
@@ -82,11 +93,7 @@ function render(): void {
       const actions = el("div", "reminder-actions");
       const snoozeFor = el("select");
       snoozeFor.title = "Snooze for";
-      for (const [label, minutes] of SNOOZE_OPTIONS) {
-        const option = el("option", undefined, label);
-        option.value = String(minutes);
-        snoozeFor.append(option);
-      }
+      snoozeChoices(snoozeFor);
       const snooze = el("button", undefined, "Snooze");
       snooze.addEventListener("click", () => {
         void call(error, "snooze_reminder", { id: r.id, minutes: Number(snoozeFor.value) });
@@ -102,7 +109,7 @@ function render(): void {
     }),
   );
   empty.hidden = current.length > 0;
-  dismissAll.hidden = current.length < 2;
+  allActions.hidden = current.length < 2;
   document.title = current.length > 0 ? `Hodie — ${current.length} reminder(s)` : "Hodie — Reminders";
 }
 
@@ -114,8 +121,12 @@ async function refresh(): Promise<void> {
   }
 }
 
-dismissAll.addEventListener("click", () => {
+byId<HTMLButtonElement>("dismiss-all").addEventListener("click", () => {
   void call(error, "dismiss_all_reminders");
+});
+
+byId<HTMLButtonElement>("snooze-all").addEventListener("click", () => {
+  void call(error, "snooze_all_reminders", { minutes: Number(snoozeAllFor.value) });
 });
 
 // Keep "in 15 min" / "started 5 min ago" up to date.

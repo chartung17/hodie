@@ -38,7 +38,8 @@ Windows, macOS and Linux, built around **reminders you can rely on**.
 - Change or delete just one occurrence of a repeating event, or all of them
 - Up to 10 reminders per event ("15 minutes before", "1 day before, at
   9:00 AM" for all-day events, ...)
-- Reminders window with Dismiss, Snooze and Dismiss all
+- Reminders window with Dismiss, Snooze, Snooze all and Dismiss all
+- Hodie remembers the size and position of its windows
 - System tray icon (Open Hodie / Show reminders / Quit). Closing a window
   hides it to the tray instead of quitting, or, if you prefer, closing the
   main window can quit Hodie (in Settings)
@@ -80,8 +81,11 @@ calendars…** to bring your Google calendars into Hodie, or edit one of your
 Hodie calendars (✎ in the sidebar) and choose a Google calendar to sync it
 with (or "A new Google calendar with this name").
 
-- Changes go both ways: a few seconds after you change something in Hodie,
-  every 5 minutes, and whenever you click **Sync now**. When the first sync
+- Changes go both ways: when Hodie starts, a few seconds after you change
+  something in Hodie, every 5 minutes, and whenever you click **↻ Sync with
+  Google now** (in the sidebar, under your calendars, or **Sync now** in
+  Settings). Changes made on Google show up in Hodie at the next sync. When
+  the first sync
   links a Hodie calendar with a Google calendar, each side gets the other's
   events.
 - If an event was changed in both places between syncs, the newer change wins.

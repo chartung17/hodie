@@ -532,6 +532,15 @@ h3.section {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  box-sizing: border-box;
+  height: 100vh;
+}
+
+/* The reminders scroll; Snooze all / Dismiss all stay in view below them. */
+.page.compact .reminder-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .reminder-list {
@@ -586,4 +595,20 @@ h3.section {
 .footer {
   display: flex;
   justify-content: flex-end;
+}
+
+.reminder-actions[hidden] {
+  display: none;
+}
+
+/* ---- Sidebar: Google sync ---- */
+
+.sync-box {
+  margin-top: 18px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.sync-box p {
+  margin: 4px 0 0;
 }

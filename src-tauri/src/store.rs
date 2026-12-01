@@ -93,6 +93,13 @@ pub struct CalendarStore {
     last_saved_checked_until: Millis,
 }
 
+fn check_snooze(minutes: u32) -> Result<(), String> {
+    if minutes == 0 || minutes > MAX_SNOOZE_MINUTES {
+        return Err("Snooze must be between 1 minute and 1 week.".into());
+    }
+    Ok(())
+}
+
 impl CalendarStore {
     #[cfg(test)]
     pub fn in_memory(now: Millis) -> Self {
@@ -737,10 +744,17 @@ impl CalendarStore {
     }
 
     pub fn snooze(&mut self, id: &str, minutes: u32, now: Millis) -> Result<(), String> {
-        if minutes == 0 || minutes > MAX_SNOOZE_MINUTES {
-            return Err("Snooze must be between 1 minute and 1 week.".into());
-        }
+        check_snooze(minutes)?;
         self.reminder_mut(id)?.snoozed_until = Some(now + Millis::from(minutes) * MINUTE_MS);
+        self.save()
+    }
+
+    /// Snooze every reminder that's showing.
+    pub fn snooze_all_due(&mut self, minutes: u32, now: Millis) -> Result<(), String> {
+        check_snooze(minutes)?;
+        for r in self.data.reminders.iter_mut().filter(|r| r.is_due(now)) {
+            r.snoozed_until = Some(now + Millis::from(minutes) * MINUTE_MS);
+        }
         self.save()
     }
 
@@ -1202,6 +1216,26 @@ mod tests {
         assert!(store.due(at("2026-12-01T07:54")).is_empty());
         assert_eq!(store.due(at("2026-12-01T07:55")).len(), 1);
         assert!(store.snooze(&id, 0, at("2026-12-01T07:55")).is_err());
+    }
+
+    #[test]
+    fn snooze_all_snoozes_only_what_is_showing() {
+        let mut store = CalendarStore::in_memory(at("2026-12-01T06:00"));
+        let made = at("2026-12-01T06:00");
+        store.create_event(&timed("A", "2026-12-01T07:00", "2026-12-01T07:30", None, &[0]), TZ, made).unwrap();
+        store.create_event(&timed("B", "2026-12-01T07:10", "2026-12-01T07:30", None, &[5]), TZ, made).unwrap();
+        store.create_event(&timed("Later", "2026-12-01T09:00", "2026-12-01T09:30", None, &[0]), TZ, made).unwrap();
+        store.check_reminders(at("2026-12-01T07:06")).unwrap();
+        assert_eq!(store.due(at("2026-12-01T07:06")).len(), 2);
+
+        store.snooze_all_due(15, at("2026-12-01T07:06")).unwrap();
+        assert!(store.due(at("2026-12-01T07:20")).is_empty());
+        assert_eq!(store.due(at("2026-12-01T07:21")).len(), 2);
+        // The reminder that wasn't due yet isn't affected.
+        store.check_reminders(at("2026-12-01T09:00")).unwrap();
+        let titles: Vec<_> = store.due(at("2026-12-01T09:00")).iter().map(|r| r.title.clone()).collect();
+        assert!(titles.contains(&"Later".to_string()));
+        assert!(store.snooze_all_due(0, at("2026-12-01T09:00")).is_err());
     }
 
     #[test]

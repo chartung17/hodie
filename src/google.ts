@@ -202,12 +202,38 @@ addConfirm.addEventListener("click", async () => {
 
 byId<HTMLButtonElement>("google-add-cancel").addEventListener("click", () => addDialog.close());
 
+// ---- The sidebar's "Sync now" -------------------------------------------------
+
+const syncBox = byId<HTMLDivElement>("sync-box");
+const syncNow = byId<HTMLButtonElement>("sync-now");
+const syncStatus = byId<HTMLParagraphElement>("sync-status");
+
+function renderSidebar(): void {
+  const s = status;
+  syncBox.hidden = !s.available || !s.account;
+  if (syncBox.hidden) return;
+  syncNow.hidden = !s.connected;
+  syncNow.disabled = s.syncing;
+  syncStatus.classList.toggle("error", Boolean(s.error) || !s.connected);
+  syncStatus.title = s.error ?? "";
+  if (!s.connected) syncStatus.textContent = "Google sync is stopped: sign in again in Settings.";
+  else if (s.syncing) syncStatus.textContent = "Syncing…";
+  else if (s.error) syncStatus.textContent = "The last sync didn't work. Hover here for details.";
+  else syncStatus.textContent = s.lastSynced ? `Last synced ${ago(s.lastSynced)}` : "Not synced yet";
+}
+
+syncNow.addEventListener("click", () => void invoke("google_sync_now"));
+
 // ---- Keeping up to date -------------------------------------------------------
 
 export async function initGoogle(): Promise<void> {
   onGoogleStatus(renderBox);
+  onGoogleStatus(renderSidebar);
   await listen<GoogleStatus>("google-status-changed", (event) => setStatus(event.payload));
   setStatus(await invoke<GoogleStatus>("google_status"));
   // Keep "Last synced 5 minutes ago" current.
-  setInterval(renderBox, 30_000);
+  setInterval(() => {
+    renderBox();
+    renderSidebar();
+  }, 30_000);
 }
