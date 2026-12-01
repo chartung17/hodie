@@ -67,6 +67,22 @@ function ago(ms: number): string {
 
 // ---- The Settings section ---------------------------------------------------------
 
+const PRIVACY_POLICY = "https://chartung17.github.io/hodie/privacy.html";
+
+/** "Hodie talks to Google directly… Privacy policy", shown with every sign-in state. */
+function privacyNote(): HTMLElement {
+  const link = el("button", "link", "Privacy policy");
+  link.type = "button";
+  link.addEventListener("click", () => void invoke("plugin:opener|open_url", { url: PRIVACY_POLICY }));
+  const note = el(
+    "p",
+    "muted small",
+    "Hodie syncs directly between your computer and Google. Your calendar never goes to any other server. ",
+  );
+  note.append(link);
+  return note;
+}
+
 const box = byId<HTMLDivElement>("google-box");
 let localError: string | null = null;
 
@@ -136,6 +152,7 @@ function renderBox(): void {
   // (The "sign in again" message above already covers that error.)
   const error = localError ?? (s.account && !s.connected ? null : s.error);
   if (error) parts.push(el("p", "error", error));
+  if (s.available) parts.push(privacyNote());
   box.replaceChildren(...parts);
 }
 
