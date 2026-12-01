@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Privacy policy · Hodie</title>
+    <link rel="icon" href="logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main>
+      <header class="site">
+        <a href="./">
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="wordmark-dark.svg" />
+            <img src="wordmark.svg" alt="Hodie" />
+          </picture>
+        </a>
+        <nav>
+          <a href="./">Home</a>
+          <a href="terms.html">Terms</a>
+          <a href="https://github.com/chartung17/hodie">Source code</a>
+        </nav>
+      </header>
+
+      <h1>Privacy policy</h1>
+      <p class="updated">Effective November 30, 2026</p>
+
+      <p>
+        Hodie is a free, open-source calendar and reminder app for Windows, macOS
+        and Linux, made by an independent developer (“we” below). This policy
+        explains what happens to your information when you use the Hodie app and
+        this website.
+      </p>
+
+      <div class="box">
+        <p><strong>In short:</strong></p>
+        <ul>
+          <li>Hodie keeps your calendars on your computer. We never receive them.</li>
+          <li>Hodie has no accounts, no servers, no analytics, no ads and no tracking.</li>
+          <li>
+            If you turn on Google Calendar sync, your calendar data goes only between
+            your computer and Google. We never see it, and it isn't shared with
+            anyone else.
+          </li>
+        </ul>
+      </div>
+
+      <h2>What Hodie keeps on your computer</h2>
+      <p>
+        Your calendars, events, notes, reminders and Hodie's settings are saved in a
+        file on your own computer, in Hodie's data folder:
+      </p>
+      <ul>
+        <li>Windows: <code>%APPDATA%\io.github.chartung17.hodie</code></li>
+        <li>macOS: <code>~/Library/Application Support/io.github.chartung17.hodie</code></li>
+        <li>Linux: <code>~/.local/share/io.github.chartung17.hodie</code></li>
+      </ul>
+      <p>
+        Hodie also remembers the size and position of its windows. None of this is
+        sent to us or to anyone else. Files you import or export (.ics files) are
+        read from and saved to places you choose on your computer.
+      </p>
+
+      <h2>What Hodie sends over the internet</h2>
+      <p>
+        Nothing, unless you turn on Google Calendar sync. Hodie doesn't report usage,
+        crashes or errors, doesn't check in with any server of ours (we don't have
+        one), and doesn't show ads.
+      </p>
+
+      <h2>Google Calendar sync</h2>
+      <p>
+        Google Calendar sync is optional and off until you click
+        <strong>Sign in with Google</strong> in Hodie's Settings. When you sign in,
+        Google asks you to let Hodie “see, edit, share and permanently delete all the
+        calendars you can access using Google Calendar.” Hodie needs this access to
+        keep the calendars you choose the same in Hodie and on Google, in both
+        directions.
+      </p>
+
+      <h3>What Hodie reads from your Google account</h3>
+      <ul>
+        <li>
+          <strong>Your Google account's email address</strong>, so Settings can show
+          which account is signed in.
+        </li>
+        <li>
+          <strong>The list of your Google calendars</strong>: each one's name, color,
+          time zone, default reminders and whether you can edit it, so you can choose
+          which ones to sync.
+        </li>
+        <li>
+          <strong>The events in the calendars you choose to sync</strong>: each
+          event's title, description, start and end, time zone, how it repeats, its
+          reminders, and the identifiers Google uses to keep track of it.
+        </li>
+      </ul>
+      <p>
+        Google sends some other event details too, such as location and guests.
+        Hodie doesn't keep or use them, and doesn't change them on Google. Hodie
+        doesn't read your Google calendars that you haven't chosen to sync, except
+        for their names and settings in that list.
+      </p>
+
+      <h3>What Hodie changes in your Google account</h3>
+      <p>
+        Only what you do in Hodie: when you add, change or delete an event in a
+        synced calendar, Hodie makes the same change on Google. If you choose
+        <strong>A new Google calendar with this name</strong>, Hodie creates that
+        calendar. Hodie never deletes a calendar on Google, and deleting a calendar
+        in Hodie, stopping its sync or signing out doesn't delete anything on Google.
+      </p>
+
+      <h3>Where your Google data goes</h3>
+      <ul>
+        <li>
+          Hodie talks directly to Google from your computer. Your Google data never
+          passes through, and is never stored on, any server of ours.
+        </li>
+        <li>
+          Copies of the synced calendars and events are saved in Hodie's data file
+          on your computer, like the rest of your calendar, so you can use them
+          offline and get their reminders.
+        </li>
+        <li>
+          Hodie's permission to reach your Google account (a “refresh token”) is
+          saved in your computer's own password store: Windows Credential Manager,
+          the macOS Keychain, or the Secret Service (GNOME Keyring or KWallet) on
+          Linux.
+        </li>
+        <li>
+          We don't receive, see, sell, rent or share your Google data. Hodie doesn't
+          use it for advertising, doesn't use it to train AI or machine-learning
+          models, and doesn't transfer it to anyone except Google itself, when it
+          syncs your changes back.
+        </li>
+      </ul>
+
+      <h3>Google's rules for this data</h3>
+      <p>
+        Hodie's use and transfer to any other app of information received from
+        Google APIs will adhere to the
+        <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
+        including the Limited Use requirements.
+      </p>
+
+      <h3>Stopping sync and removing access</h3>
+      <ul>
+        <li>
+          Click <strong>Sign out</strong> in Hodie's Settings. Hodie stops syncing,
+          asks Google to cancel its access, and deletes its saved sign-in from your
+          computer. Your events stay in Hodie and on Google.
+        </li>
+        <li>
+          You can also remove Hodie's access at any time from your Google Account, at
+          <a href="https://myaccount.google.com/connections">myaccount.google.com/connections</a>.
+        </li>
+        <li>
+          To delete everything Hodie has saved, uninstall Hodie and delete its data
+          folder (listed above).
+        </li>
+      </ul>
+
+      <h2>This website</h2>
+      <p>
+        This website is hosted by GitHub Pages. It has no cookies, analytics or
+        trackers of ours. Like most web hosts, GitHub may log technical information
+        such as your IP address when you visit; see the
+        <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub General Privacy Statement</a>.
+        Downloading Hodie from GitHub is also covered by GitHub's privacy statement.
+      </p>
+
+      <h2>If you contact us</h2>
+      <p>
+        If you email us or open an issue on GitHub, we'll see what you send, such as
+        your email address or GitHub username and your message, and use it only to
+        answer you and improve Hodie. Issues on GitHub are public.
+      </p>
+
+      <h2>Children</h2>
+      <p>
+        Hodie isn't directed at children under 13, and we don't knowingly collect
+        information from anyone. (Hodie doesn't send us information at all.)
+      </p>
+
+      <h2>Changes to this policy</h2>
+      <p>
+        If we change this policy, we'll post the new version on this page with a new
+        effective date, and say what changed in Hodie's release notes. If a change
+        affects how Hodie uses your Google data, Hodie will tell you in the app
+        before it happens. Every earlier version of this page is kept in
+        <a href="https://github.com/chartung17/hodie/commits/main/docs/privacy.html">Hodie's public history on GitHub</a>.
+      </p>
+
+      <h2>Contact</h2>
+      <p>
+        Questions about this policy or your data:
+        <a href="mailto:hodie.calendar@gmail.com">hodie.calendar@gmail.com</a>.
+      </p>
+    </main>
+    <footer class="site">
+      <a href="./">Hodie</a> ·
+      <a href="terms.html">Terms of use</a> ·
+      <a href="mailto:hodie.calendar@gmail.com">hodie.calendar@gmail.com</a>
+      <br />
+      Google Calendar is a trademark of Google LLC. Hodie isn't made or endorsed by Google.
+    </footer>
+  </body>
+</html>

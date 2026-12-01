@@ -1,0 +1,173 @@
+/* Hodie's website: the home page, privacy policy and terms. */
+
+:root {
+  color-scheme: light dark;
+  --text: #1f2a44;
+  --muted: #555b68;
+  --bg: #fbf7ee;
+  --card: #ffffff;
+  --border: #e3dccd;
+  --link: #2d4f8e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #ece8df;
+    --muted: #b3b0a8;
+    --bg: #161b27;
+    --card: #1f2636;
+    --border: #333b4d;
+    --link: #9db6e8;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+main {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 40px 24px 24px;
+}
+
+a {
+  color: var(--link);
+}
+
+header.site {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 32px;
+}
+
+header.site img {
+  height: 48px;
+  display: block;
+}
+
+nav a {
+  margin-left: 18px;
+}
+
+nav a:first-child {
+  margin-left: 0;
+}
+
+h1 {
+  font-size: 2rem;
+  line-height: 1.25;
+  margin: 0 0 8px;
+}
+
+h2 {
+  font-size: 1.3rem;
+  margin: 36px 0 8px;
+}
+
+h3 {
+  font-size: 1.05rem;
+  margin: 24px 0 4px;
+}
+
+.lead {
+  font-size: 1.2rem;
+  color: var(--muted);
+  margin-top: 0;
+}
+
+.updated {
+  color: var(--muted);
+}
+
+.button {
+  display: inline-block;
+  padding: 10px 20px;
+  border-radius: 8px;
+  background: #1f2a44;
+  color: #ffffff;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+@media (prefers-color-scheme: dark) {
+  .button {
+    background: #c99a2e;
+    color: #161b27;
+  }
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.small {
+  font-size: 0.9rem;
+}
+
+.downloads {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.platform {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.platform.mine {
+  border: 2px solid var(--link);
+}
+
+.platform h3,
+.platform p {
+  margin: 0;
+}
+
+.button.secondary {
+  background: transparent;
+  color: var(--link);
+  border: 1px solid var(--border);
+  font-weight: 500;
+  padding: 8px 16px;
+}
+
+.box {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 4px 20px;
+  margin: 20px 0;
+}
+
+li {
+  margin: 4px 0;
+}
+
+code {
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
+footer.site {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 24px;
+  color: var(--muted);
+  font-size: 0.9rem;
+  border-top: 1px solid var(--border);
+}

@@ -8,6 +8,11 @@
 *Hodie* (Latin for "today") is a free, open-source desktop calendar for
 Windows, macOS and Linux, built around **reminders you can rely on**.
 
+Website: <https://chartung17.github.io/hodie/> ·
+[Privacy policy](https://chartung17.github.io/hodie/privacy.html) ·
+[Terms of use](https://chartung17.github.io/hodie/terms.html) ·
+Contact: hodie.calendar@gmail.com
+
 > **Status: early development.** The calendar, repeating events, reminders,
 > ICS import/export and two-way Google Calendar sync work.
 
@@ -110,7 +115,12 @@ isn't set up.
    project and enable the **Google Calendar API** for it.
 2. Under **Google Auth Platform**, set up the app (name, support email),
    choose **External**, and add the scope
-   `https://www.googleapis.com/auth/calendar`.
+   `https://www.googleapis.com/auth/calendar`. Under **Branding**, fill in:
+   - App home page: `https://chartung17.github.io/hodie/`
+   - Privacy policy: `https://chartung17.github.io/hodie/privacy.html`
+   - Terms of service: `https://chartung17.github.io/hodie/terms.html`
+   - Authorized domain: `chartung17.github.io`, verified in
+     [Google Search Console](https://search.google.com/search-console)
 3. Under **Audience**, publish the app ("In production"). In "Testing" mode,
    Google sign-ins expire after 7 days. (Until Google verifies the app,
    people signing in see an "unverified app" warning, and it's limited to
@@ -194,6 +204,7 @@ will warn when you install them.
 ## Project layout
 
 ```
+docs/                              The website (GitHub Pages): home page, privacy policy, terms
 index.html, src/main.ts            Main window: the calendar (FullCalendar)
 src/editor.ts                      The event editor
 src/recurrence.ts                  Repeat options <-> iCalendar repeat rules
