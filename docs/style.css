@@ -103,6 +103,49 @@ h3 {
   }
 }
 
+.muted {
+  color: var(--muted);
+}
+
+.small {
+  font-size: 0.9rem;
+}
+
+.downloads {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.platform {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.platform.mine {
+  border: 2px solid var(--link);
+}
+
+.platform h3,
+.platform p {
+  margin: 0;
+}
+
+.button.secondary {
+  background: transparent;
+  color: var(--link);
+  border: 1px solid var(--border);
+  font-weight: 500;
+  padding: 8px 16px;
+}
+
 .box {
   background: var(--card);
   border: 1px solid var(--border);

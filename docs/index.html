@@ -30,7 +30,7 @@
         app for Windows, macOS and Linux.
       </p>
       <p>
-        <a class="button" href="https://github.com/chartung17/hodie/releases/latest">Download Hodie</a>
+        <a class="button" href="#download">Download Hodie</a>
       </p>
 
       <h2>What it does</h2>
@@ -66,6 +66,51 @@
         </li>
       </ul>
 
+      <h2 id="download">Download</h2>
+      <p class="muted">Free. Version and changes: <a href="https://github.com/chartung17/hodie/releases/latest">release notes</a>.</p>
+      <div class="downloads">
+        <section class="platform" data-os="windows">
+          <h3>Windows</h3>
+          <p class="muted">Windows 10 and 11</p>
+          <a class="button" href="https://github.com/chartung17/hodie/releases/latest/download/Hodie_windows_x64-setup.exe">Download for Windows</a>
+        </section>
+        <section class="platform" data-os="mac">
+          <h3>macOS</h3>
+          <p class="muted">Macs with Apple silicon or Intel chips</p>
+          <a class="button" href="https://github.com/chartung17/hodie/releases/latest/download/Hodie_darwin_aarch64.dmg">Apple silicon (M1 or newer)</a>
+          <a class="button secondary" href="https://github.com/chartung17/hodie/releases/latest/download/Hodie_darwin_x64.dmg">Intel Mac</a>
+          <p class="small muted">Not sure? Apple menu → About This Mac: “Chip: Apple M…” means Apple silicon.</p>
+        </section>
+        <section class="platform" data-os="linux">
+          <h3>Linux</h3>
+          <p class="muted">64-bit (x86_64)</p>
+          <a class="button" href="https://github.com/chartung17/hodie/releases/latest/download/Hodie_linux_amd64.AppImage">AppImage (any distribution)</a>
+          <a class="button secondary" href="https://github.com/chartung17/hodie/releases/latest/download/Hodie_linux_amd64.deb">.deb (Ubuntu, Debian)</a>
+          <a class="button secondary" href="https://github.com/chartung17/hodie/releases/latest/download/Hodie_linux_x86_64.rpm">.rpm (Fedora, openSUSE)</a>
+        </section>
+      </div>
+      <div class="box">
+        <p>
+          <strong>Hodie isn't code-signed yet</strong>, so your computer will warn you
+          the first time:
+        </p>
+        <ul>
+          <li>
+            <strong>Windows:</strong> on “Windows protected your PC”, click
+            <strong>More info</strong>, then <strong>Run anyway</strong>.
+          </li>
+          <li>
+            <strong>macOS:</strong> if macOS says Hodie can't be opened, go to
+            <strong>System Settings → Privacy &amp; Security</strong> and click
+            <strong>Open Anyway</strong>.
+          </li>
+          <li>
+            <strong>Linux (AppImage):</strong> make the file executable (right-click →
+            Properties → Permissions, or <code>chmod +x</code>), then open it.
+          </li>
+        </ul>
+      </div>
+
       <h2>Your calendar stays yours</h2>
       <p>
         Hodie keeps your calendars on your own computer. It has no accounts, no
@@ -83,6 +128,18 @@
         <a href="https://github.com/chartung17/hodie/issues">open an issue</a>.
       </p>
     </main>
+    <script>
+      // Put the download for this computer first. (Nothing is sent anywhere.)
+      (function () {
+        var ua = navigator.userAgent;
+        var os = /Windows/.test(ua) ? "windows" : /Mac OS X|Macintosh/.test(ua) ? "mac" : /Linux|X11/.test(ua) && !/Android/.test(ua) ? "linux" : null;
+        var mine = os && document.querySelector('.platform[data-os="' + os + '"]');
+        if (mine) {
+          mine.classList.add("mine");
+          mine.parentNode.insertBefore(mine, mine.parentNode.firstChild);
+        }
+      })();
+    </script>
     <footer class="site">
       <a href="privacy.html">Privacy policy</a> ·
       <a href="terms.html">Terms of use</a> ·
