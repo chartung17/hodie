@@ -17,6 +17,7 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
+use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 /// Window labels, as set in `tauri.conf.json`.
 const MAIN_WINDOW: &str = "main";
@@ -105,6 +106,7 @@ fn check_reminders(app: &AppHandle) {
         show_window(app, REMINDERS_WINDOW);
     } else if outcome.hide {
         // Everything was dismissed or snoozed: put the window away.
+        save_window_state(app);
         if let Some(window) = app.get_webview_window(REMINDERS_WINDOW) {
             let _ = window.hide();
         }
@@ -303,6 +305,30 @@ fn snooze_reminder(app: AppHandle, state: State<'_, AppState>, id: String, minut
     Ok(())
 }
 
+#[tauri::command]
+fn snooze_all_reminders(app: AppHandle, state: State<'_, AppState>, minutes: u32) -> Result<(), String> {
+    state.store().snooze_all_due(minutes, now_ms())?;
+    reminders_changed(&app);
+    Ok(())
+}
+
+// ---- Window size and position ------------------------------------------------
+
+/// What Hodie remembers about each window between runs. Whether a window is
+/// showing is left out: Hodie decides that itself (the main window starts
+/// hidden when Hodie starts with your computer).
+fn window_state_flags() -> StateFlags {
+    StateFlags::all() - StateFlags::VISIBLE
+}
+
+/// Save every window's size and position now, not only when Hodie quits, so
+/// they're kept even if the computer shuts down with Hodie still running.
+fn save_window_state(app: &AppHandle) {
+    if let Err(err) = app.save_window_state(window_state_flags()) {
+        eprintln!("Couldn't save the window size and position: {err}");
+    }
+}
+
 // ---- Tray ---------------------------------------------------------------
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -349,6 +375,11 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_window(app, MAIN_WINDOW);
         }))
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(window_state_flags())
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_autostart::init(
@@ -389,9 +420,14 @@ pub fn run() {
             // The "When I close the window" setting can make closing the main
             // window quit instead. Closing the reminders window always just
             // hides it.
+            if let WindowEvent::Focused(false) = event {
+                // Probably done moving or resizing it.
+                save_window_state(window.app_handle());
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let app = window.app_handle();
+                save_window_state(app);
                 let quit = window.label() == MAIN_WINDOW
                     && !app.state::<AppState>().store().settings().close_to_tray;
                 if quit {
@@ -421,6 +457,7 @@ pub fn run() {
             dismiss_reminder,
             dismiss_all_reminders,
             snooze_reminder,
+            snooze_all_reminders,
             google::google_status,
             google::google_sign_in,
             google::google_cancel_sign_in,
