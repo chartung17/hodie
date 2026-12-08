@@ -259,6 +259,16 @@ h3.section {
   margin-top: 16px;
 }
 
+.actions.stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.actions.stacked button:last-child {
+  margin-top: 6px;
+}
+
 .spacer {
   flex: 1;
 }
@@ -536,11 +546,54 @@ h3.section {
   height: 100vh;
 }
 
+.page.compact.density-compact {
+  padding: 8px;
+  gap: 6px;
+}
+
 /* The reminders scroll; Snooze all / Dismiss all stay in view below them. */
 .page.compact .reminder-list {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+}
+
+.sync-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 10px;
+  background: var(--card);
+  border: 1px solid var(--danger);
+  border-left: 4px solid var(--danger);
+  border-radius: 6px;
+  font-size: 0.9rem;
+}
+
+.sync-alert-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.sync-alert-text strong {
+  color: var(--danger);
+}
+
+.sync-alert-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.sync-alert-actions button {
+  padding: 4px 10px;
+  font-size: 0.85rem;
 }
 
 .reminder-list {
@@ -550,6 +603,10 @@ h3.section {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.density-compact .reminder-list {
+  gap: 2px;
 }
 
 .reminder {
@@ -564,6 +621,15 @@ h3.section {
   border-radius: 8px;
 }
 
+.density-compact .reminder {
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  font-size: 0.88rem;
+  line-height: 1.25;
+}
+
 .reminder-text {
   display: flex;
   flex-direction: column;
@@ -571,14 +637,37 @@ h3.section {
   min-width: 0;
 }
 
+.density-compact .reminder-text {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+  flex: 1 1 0;
+  overflow: hidden;
+}
+
 .reminder-title {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
+.density-compact .reminder-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .reminder-time {
   color: var(--muted);
   font-size: 0.9rem;
+}
+
+.density-compact .reminder-time {
+  font-size: 0.8rem;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .reminder-time.due {
@@ -592,9 +681,23 @@ h3.section {
   margin-left: auto;
 }
 
+.density-compact .reminder-actions {
+  gap: 4px;
+  margin-left: 0;
+}
+
+.density-compact .reminder-actions select,
+.density-compact .reminder-actions button {
+  padding: 2px 6px;
+  font-size: 0.8rem;
+  border-radius: 4px;
+}
+
 .footer {
   display: flex;
-  justify-content: flex-end;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
 }
 
 .reminder-actions[hidden] {
@@ -611,4 +714,10 @@ h3.section {
 
 .sync-box p {
   margin: 4px 0 0;
+}
+
+.sync-action {
+  margin-top: 8px;
+  padding: 4px 10px;
+  width: 100%;
 }

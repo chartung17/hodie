@@ -33,6 +33,7 @@ const AUTOSTART_FLAG: &str = "--autostart";
 /// Events sent to the windows so they refresh.
 const REMINDERS_CHANGED: &str = "reminders-changed";
 const CALENDAR_CHANGED: &str = "calendar-changed";
+const SETTINGS_CHANGED: &str = "settings-changed";
 
 pub(crate) struct AppState {
     pub(crate) store: Mutex<CalendarStore>,
@@ -57,6 +58,24 @@ fn show_window(app: &AppHandle, label: &str) {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
+    }
+}
+
+pub(crate) fn show_reminders_window(app: &AppHandle) {
+    show_window(app, REMINDERS_WINDOW);
+}
+
+/// Hide the reminders window if nothing is due and no sync-stopped alert is showing.
+pub(crate) fn maybe_hide_reminders_window(app: &AppHandle) {
+    if google::has_sync_alert(app) {
+        return;
+    }
+    let state = app.state::<AppState>();
+    if state.store().due(now_ms()).is_empty() {
+        save_window_state(app);
+        if let Some(window) = app.get_webview_window(REMINDERS_WINDOW) {
+            let _ = window.hide();
+        }
     }
 }
 
@@ -104,7 +123,7 @@ fn check_reminders(app: &AppHandle) {
     }
     if outcome.pop_up {
         show_window(app, REMINDERS_WINDOW);
-    } else if outcome.hide {
+    } else if outcome.hide && !google::has_sync_alert(app) {
         // Everything was dismissed or snoozed: put the window away.
         save_window_state(app);
         if let Some(window) = app.get_webview_window(REMINDERS_WINDOW) {
@@ -200,13 +219,27 @@ fn delete_occurrence(
 }
 
 #[tauri::command]
+fn delete_following_occurrences(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    series_id: String,
+    original_start: String,
+) -> Result<(), String> {
+    state.store().delete_following_occurrences(&series_id, &original_start, now_ms())?;
+    calendar_changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
 fn get_settings(state: State<'_, AppState>) -> store::Settings {
     state.store().settings()
 }
 
 #[tauri::command]
-fn set_settings(state: State<'_, AppState>, settings: store::Settings) -> Result<(), String> {
-    state.store().set_settings(settings)
+fn set_settings(app: AppHandle, state: State<'_, AppState>, settings: store::Settings) -> Result<(), String> {
+    state.store().set_settings(settings)?;
+    let _ = app.emit(SETTINGS_CHANGED, ());
+    Ok(())
 }
 
 #[tauri::command]
@@ -445,6 +478,7 @@ pub fn run() {
             update_occurrence,
             delete_event,
             delete_occurrence,
+            delete_following_occurrences,
             import_ics,
             export_ics,
             get_settings,
@@ -461,6 +495,7 @@ pub fn run() {
             google::google_status,
             google::google_sign_in,
             google::google_cancel_sign_in,
+            google::google_dismiss_sync_alert,
             google::google_sign_out,
             google::google_calendars,
             google::google_add_calendars,

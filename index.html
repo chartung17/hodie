@@ -16,6 +16,8 @@
         <div id="sync-box" class="sync-box" hidden>
           <button type="button" id="sync-now" class="link">↻ Sync with Google now</button>
           <p id="sync-status" class="muted small"></p>
+          <button type="button" id="sync-sign-in" class="primary small sync-action" hidden>Sign in again</button>
+          <button type="button" id="sync-cancel" class="small sync-action" hidden>Cancel</button>
         </div>
       </aside>
       <div id="calendar" class="calendar"></div>
@@ -202,6 +204,13 @@
       <p id="close-hint" class="muted small">
         Your reminders still appear. To quit, right-click the tray icon.
       </p>
+      <label class="field">
+        Reminder size
+        <select id="reminder-density">
+          <option value="compact">Compact (fits more reminders)</option>
+          <option value="large">Large</option>
+        </select>
+      </label>
 
       <h3 class="section">Google Calendar</h3>
       <div id="google-box" class="google-box"></div>

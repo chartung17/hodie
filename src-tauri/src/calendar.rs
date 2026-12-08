@@ -502,6 +502,38 @@ pub fn normalize_rule(rule: &str, tz: Tz, start: NaiveDateTime, imported: bool) 
     Ok(normalized)
 }
 
+/// Whether `rule` repeats hourly (imported rules can; ones created in Hodie don't).
+pub fn rule_is_hourly(rule: &str) -> bool {
+    let rule = rule.trim();
+    let rule = rule.strip_prefix("RRULE:").unwrap_or(rule);
+    rule.split(';').any(|part| {
+        part.split_once('=')
+            .is_some_and(|(k, v)| k.trim().eq_ignore_ascii_case("FREQ") && v.trim().eq_ignore_ascii_case("HOURLY"))
+    })
+}
+
+/// End `rule` at `until_utc`, replacing any existing `COUNT` or `UNTIL`.
+pub fn truncate_rule(rule: &str, until_utc: DateTime<Utc>, tz: Tz, start: NaiveDateTime) -> Result<String, String> {
+    let rule = rule.trim();
+    let rule = rule.strip_prefix("RRULE:").unwrap_or(rule);
+    let mut parts: Vec<String> = rule
+        .split(';')
+        .filter(|p| !p.trim().is_empty())
+        .filter(|p| {
+            !p.split_once('=')
+                .is_some_and(|(k, _)| matches!(k.trim().to_ascii_uppercase().as_str(), "COUNT" | "UNTIL"))
+        })
+        .map(|p| p.trim().to_string())
+        .collect();
+    parts.push(format!("UNTIL={}", until_utc.format("%Y%m%dT%H%M%SZ")));
+    let truncated = parts.join(";");
+    let dt_start = local_to_utc(tz, start).with_timezone(&rrule::Tz::Tz(tz));
+    parse_rule(&truncated)?
+        .build(dt_start)
+        .map_err(|e| format!("That repeat rule isn't valid: {e}"))?;
+    Ok(truncated)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -691,5 +723,21 @@ mod tests {
         // 2:30 AM doesn't exist on 2027-03-14 in Chicago.
         let at = local_to_utc(chicago(), local("2027-03-14T02:30"));
         assert_eq!(at, utc("2027-03-14T08:30:00Z"), "treated as 3:30 AM CDT");
+    }
+
+    #[test]
+    fn truncate_rule_replaces_count_or_until() {
+        let start = local("2026-12-01T08:00");
+        let until = utc("2026-12-03T05:59:59Z");
+        assert_eq!(
+            truncate_rule("FREQ=DAILY;COUNT=10", until, chicago(), start).unwrap(),
+            "FREQ=DAILY;UNTIL=20261203T055959Z"
+        );
+        assert_eq!(
+            truncate_rule("FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20270101T055959Z", until, chicago(), start).unwrap(),
+            "FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20261203T055959Z"
+        );
+        assert!(rule_is_hourly("FREQ=HOURLY;INTERVAL=2"));
+        assert!(!rule_is_hourly("FREQ=DAILY"));
     }
 }

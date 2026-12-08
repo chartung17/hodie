@@ -3,7 +3,7 @@
 
 use crate::calendar::{
     self, CalendarInfo, Event, EventDetails, EventInput, GoogleLink, MINUTE_MS, Millis, Occurrence, local_to_utc,
-    parse_local, utc_from_ms, validate_calendar,
+    parse_local, rule_is_hourly, truncate_rule, utc_from_ms, validate_calendar,
 };
 use crate::ics;
 use crate::reminders::{self, DueReminder, Found, MAX_SNOOZE_MINUTES, ReminderInstance};
@@ -78,11 +78,13 @@ pub struct Settings {
     /// Closing the main window keeps Hodie running in the tray (`true`), or
     /// quits it (`false`).
     pub close_to_tray: bool,
+    /// Show reminders in a compact single-line layout so more fit at once.
+    pub compact_reminders: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { close_to_tray: true }
+        Self { close_to_tray: true, compact_reminders: true }
     }
 }
 
@@ -451,6 +453,60 @@ impl CalendarStore {
         self.data
             .reminders
             .retain(|r| !removed.contains(&r.event_id) && !r.same_occurrence(series_id, original));
+        self.save()
+    }
+
+    /// Delete one occurrence and every occurrence after it. If `original_start`
+    /// is at or before the series start, deletes the entire repeating event.
+    pub fn delete_following_occurrences(
+        &mut self,
+        series_id: &str,
+        original_start: &str,
+        now: Millis,
+    ) -> Result<(), String> {
+        let original = parse_local(original_start)?;
+        let i = self.index_of(series_id)?;
+        let series = self.data.events[i].clone();
+        self.check_writable(&series.calendar_id)?;
+        let Some(rule) = series.recurrence.as_deref() else {
+            return Err("That event doesn't repeat.".into());
+        };
+        if original <= series.start {
+            return self.delete_event(series_id, now);
+        }
+
+        let cut_utc = series.instant(original);
+        let until_utc = if rule_is_hourly(rule) {
+            cut_utc - Duration::seconds(1)
+        } else {
+            let prev_day_end = (original.date() - Duration::days(1))
+                .and_hms_opt(23, 59, 59)
+                .unwrap_or(original);
+            local_to_utc(series.tz(), prev_day_end).min(cut_utc - Duration::seconds(1))
+        };
+        let truncated = truncate_rule(rule, until_utc, series.tz(), series.start)?;
+
+        let series_mut = &mut self.data.events[i];
+        series_mut.recurrence = Some(truncated);
+        series_mut.exdates.retain(|d| *d < original);
+        series_mut.dirty = true;
+        series_mut.changed_at = now;
+
+        let removed_events: Vec<Event> = self
+            .data
+            .events
+            .iter()
+            .filter(|e| e.series_id.as_deref() == Some(series_id) && e.original_start.is_some_and(|s| s >= original))
+            .cloned()
+            .collect();
+        for e in &removed_events {
+            self.queue_remote_delete(e);
+        }
+        let removed: HashSet<String> = removed_events.into_iter().map(|e| e.id).collect();
+        self.data.events.retain(|e| !removed.contains(&e.id));
+        self.data.reminders.retain(|r| {
+            !removed.contains(&r.event_id) && !(r.event_id == series_id && r.occurrence_start >= original)
+        });
         self.save()
     }
 
@@ -1289,6 +1345,60 @@ mod tests {
     }
 
     #[test]
+    fn delete_following_occurrences_truncates_series_and_cleans_up_future_changes() {
+        let mut store = CalendarStore::in_memory(at("2026-12-01T07:00"));
+        let e = store
+            .create_event(&timed("Daily", "2026-12-01T08:00", "2026-12-01T09:00", Some("FREQ=DAILY;COUNT=5"), &[0]), TZ, at("2026-12-01T07:00"))
+            .unwrap();
+        // Change Dec 2 (before cut) and Dec 4 (after cut).
+        store
+            .update_occurrence(&e.id, "2026-12-02T08:00:00", &timed("Moved early", "2026-12-02T10:00", "2026-12-02T11:00", None, &[]), 0)
+            .unwrap();
+        store
+            .update_occurrence(&e.id, "2026-12-04T08:00:00", &timed("Moved late", "2026-12-04T10:00", "2026-12-04T11:00", None, &[]), 0)
+            .unwrap();
+        // Trigger reminders for Dec 1 and Dec 3.
+        store.check_reminders(at("2026-12-01T08:00")).unwrap();
+        store.check_reminders(at("2026-12-03T08:00")).unwrap();
+        assert_eq!(store.due(at("2026-12-03T08:00")).len(), 2);
+
+        // Delete Dec 3 and all following.
+        store.delete_following_occurrences(&e.id, "2026-12-03T08:00:00", at("2026-12-03T08:01")).unwrap();
+        let mut left: Vec<(String, String)> = store
+            .occurrences(at("2026-12-01T00:00"), at("2026-12-10T00:00"))
+            .into_iter()
+            .map(|o| (o.title, o.original_start))
+            .collect();
+        left.sort_by(|a, b| a.1.cmp(&b.1));
+        assert_eq!(
+            left,
+            [
+                ("Daily".to_string(), "2026-12-01T08:00:00".to_string()),
+                ("Moved early".to_string(), "2026-12-02T10:00:00".to_string()),
+            ]
+        );
+        // Reminder for Dec 1 survives; reminder for Dec 3 was removed.
+        let due = store.due(at("2026-12-03T08:01"));
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].starts_at, at("2026-12-01T08:00"));
+    }
+
+    #[test]
+    fn delete_following_from_first_occurrence_deletes_whole_series() {
+        let mut store = CalendarStore::in_memory(0);
+        let e = store.create_event(&timed("Daily", "2026-12-01T08:00", "2026-12-01T09:00", Some("FREQ=DAILY"), &[]), TZ, 0).unwrap();
+        store.delete_following_occurrences(&e.id, "2026-12-01T08:00:00", 0).unwrap();
+        assert!(store.data().events.is_empty());
+    }
+
+    #[test]
+    fn settings_default_uses_compact_reminders() {
+        let from_old_json: Settings = serde_json::from_str(r#"{"closeToTray":false}"#).unwrap();
+        assert!(!from_old_json.close_to_tray);
+        assert!(from_old_json.compact_reminders);
+    }
+
+    #[test]
     fn change_one_occurrence_only() {
         let mut store = CalendarStore::in_memory(0);
         let e = store.create_event(&timed("Daily", "2026-12-01T08:00", "2026-12-01T09:00", Some("FREQ=DAILY;COUNT=3"), &[]), TZ, 0).unwrap();
@@ -1598,9 +1708,12 @@ mod tests {
         {
             let mut store = CalendarStore::load(&dir, now);
             assert!(store.settings().close_to_tray);
-            store.set_settings(Settings { close_to_tray: false }).unwrap();
+            assert!(store.settings().compact_reminders);
+            store.set_settings(Settings { close_to_tray: false, compact_reminders: false }).unwrap();
         }
-        assert!(!CalendarStore::load(&dir, now).settings().close_to_tray);
+        let loaded = CalendarStore::load(&dir, now).settings();
+        assert!(!loaded.close_to_tray);
+        assert!(!loaded.compact_reminders);
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -1609,6 +1722,7 @@ mod tests {
         let data: StoreData =
             serde_json::from_str(r#"{"version":2,"checkedUntil":0,"events":[],"reminders":[]}"#).unwrap();
         assert!(data.settings.close_to_tray);
+        assert!(data.settings.compact_reminders);
     }
 
     #[test]

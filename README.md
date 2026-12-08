@@ -40,10 +40,12 @@ Contact: hodie.calendar@gmail.com
 - Repeating events: daily, weekly (on chosen days), monthly (on a date, the
   nth weekday or the last weekday), yearly; every N days/weeks/months/years;
   ending never, on a date, or after a number of times
-- Change or delete just one occurrence of a repeating event, or all of them
+- Change or delete just one occurrence of a repeating event, this and
+  following occurrences, or all of them
 - Up to 10 reminders per event ("15 minutes before", "1 day before, at
   9:00 AM" for all-day events, ...)
-- Reminders window with Dismiss, Snooze, Snooze all and Dismiss all
+- Reminders window (compact or large layout) with Dismiss, Snooze, Snooze all
+  and Dismiss all
 - Hodie remembers the size and position of its windows
 - System tray icon (Open Hodie / Show reminders / Quit). Closing a window
   hides it to the tray instead of quitting, or, if you prefer, closing the

@@ -79,6 +79,25 @@ export interface ImportSummary {
   calendarId: string;
 }
 
+export interface Settings {
+  closeToTray: boolean;
+  compactReminders: boolean;
+}
+
+export interface GoogleStatus {
+  /** This copy of Hodie was built with Google sign-in. */
+  available: boolean;
+  account: string | null;
+  /** Hodie has a working sign-in for `account`. */
+  connected: boolean;
+  signingIn: boolean;
+  syncing: boolean;
+  lastSynced: number | null;
+  error: string | null;
+  /** Sync stopped and the user hasn't dismissed the alert or signed back in yet. */
+  syncAlert: boolean;
+}
+
 /** Run `refresh` now and whenever `eventName` is sent from the Rust side. */
 export async function keepInSync(eventName: string, refresh: () => void | Promise<void>): Promise<void> {
   await listen(eventName, () => void refresh());

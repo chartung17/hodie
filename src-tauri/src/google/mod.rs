@@ -40,6 +40,9 @@ pub struct Status {
     pub syncing: bool,
     pub last_synced: Option<Millis>,
     pub error: Option<String>,
+    /// Sync stopped because the sign-in expired or was lost, and the user
+    /// hasn't dismissed the alert or signed back in yet.
+    pub sync_alert: bool,
 }
 
 enum Wake {
@@ -90,6 +93,10 @@ fn wake(app: &AppHandle, how: Wake) {
     }
 }
 
+pub fn has_sync_alert(app: &AppHandle) -> bool {
+    lock(&app.state::<AppState>().google.status).sync_alert
+}
+
 /// Ask for a sync soon, if any calendar is synced with Google. Called after
 /// every change in Hodie.
 pub fn request_sync(app: &AppHandle) {
@@ -114,7 +121,13 @@ pub fn start(app: &AppHandle, refresh_windows: fn(&AppHandle)) {
                     *lock(&st.google.client) = Some(GoogleClient::new(token, None));
                     update_status(&app, |s| s.connected = true);
                 }
-                None => update_status(&app, |s| s.error = Some("Please sign in to Google again.".into())),
+                None => {
+                    update_status(&app, |s| {
+                        s.error = Some("Please sign in to Google again.".into());
+                        s.sync_alert = true;
+                    });
+                    crate::show_reminders_window(&app);
+                }
             }
         }
         loop {
@@ -146,6 +159,7 @@ fn run_sync(app: &AppHandle, refresh_windows: fn(&AppHandle)) {
 
     let refresh_before = client.refresh_token().to_string();
     let mut changed = false;
+    let mut stopped = false;
     let mut error: Option<String> = None;
     for id in linked {
         match sync::sync_calendar(client, &st.store, &id, now_ms()) {
@@ -160,6 +174,7 @@ fn run_sync(app: &AppHandle, refresh_windows: fn(&AppHandle)) {
                 error = Some(ApiError::Unauthorized.describe());
                 // The sign-in no longer works: stop trying until the user signs in again.
                 *client_guard = None;
+                stopped = true;
                 break;
             }
             Err(e) => {
@@ -191,7 +206,13 @@ fn run_sync(app: &AppHandle, refresh_windows: fn(&AppHandle)) {
         s.connected = connected;
         s.last_synced = Some(now);
         s.error = error;
+        if stopped {
+            s.sync_alert = true;
+        }
     });
+    if stopped {
+        crate::show_reminders_window(app);
+    }
     if changed {
         refresh_windows(app);
     }
@@ -262,12 +283,17 @@ pub async fn google_sign_in(app: AppHandle) -> Result<String, String> {
         update_status(&app, |s| {
             s.signing_in = false;
             match &result {
-                Ok(_) => s.connected = true,
+                Ok(_) => {
+                    s.connected = true;
+                    s.sync_alert = false;
+                }
                 Err(e) => s.error = Some(e.clone()),
             }
         });
         if result.is_ok() {
             crate::refresh_windows(&app);
+            crate::maybe_hide_reminders_window(&app);
+            wake(&app, Wake::Now);
         }
         result
     })
@@ -277,6 +303,12 @@ pub async fn google_sign_in(app: AppHandle) -> Result<String, String> {
 #[tauri::command]
 pub fn google_cancel_sign_in(app: AppHandle) {
     app.state::<AppState>().google.cancel_sign_in.store(true, Ordering::Relaxed);
+}
+
+#[tauri::command]
+pub fn google_dismiss_sync_alert(app: AppHandle) {
+    update_status(&app, |s| s.sync_alert = false);
+    crate::maybe_hide_reminders_window(&app);
 }
 
 /// Sign out: forget the sign-in and stop syncing. Events stay in Hodie.
@@ -291,6 +323,7 @@ pub async fn google_sign_out(app: AppHandle) -> Result<(), String> {
         st.store().set_google_account(None)?;
         update_status(&app, |s| *s = Status::default());
         crate::refresh_windows(&app);
+        crate::maybe_hide_reminders_window(&app);
         Ok(())
     })
     .await

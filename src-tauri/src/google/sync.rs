@@ -933,4 +933,39 @@ mod tests {
         let info: &CalendarInfo = &guard.data().calendars[0];
         assert!(info.google.is_none());
     }
+
+    #[test]
+    fn delete_following_occurrences_syncs_to_google() {
+        let (store, cal) = linked_store();
+        let mut google = FakeGoogle::with_calendar("g");
+        let series = lock(&store)
+            .create_event(&timed("Standup", "2026-12-01T08:00", "2026-12-01T08:15", Some("FREQ=DAILY;COUNT=5"), &cal), TZ, 0)
+            .unwrap();
+        sync_calendar(&mut google, &store, &cal, 1000).unwrap();
+        let sgid = lock(&store).data().events[0].google_id.clone().unwrap();
+
+        // Change Dec 4 individually and sync it.
+        lock(&store)
+            .update_occurrence(
+                &series.id,
+                "2026-12-04T08:00:00",
+                &timed("Standup (late)", "2026-12-04T09:00", "2026-12-04T09:15", None, &cal),
+                2000,
+            )
+            .unwrap();
+        sync_calendar(&mut google, &store, &cal, 3000).unwrap();
+        let late_id = format!("{sgid}_20261204T140000Z");
+        assert!(google.get("g", &late_id).is_some());
+
+        // Delete Dec 3 and all following occurrences.
+        lock(&store).delete_following_occurrences(&series.id, "2026-12-03T08:00:00", 4000).unwrap();
+        let outcome = sync_calendar(&mut google, &store, &cal, 5000).unwrap();
+        assert!(outcome.errors.is_empty(), "{outcome:?}");
+        assert!(google.get("g", &late_id).is_none(), "future changed occurrence deleted on Google");
+        let rec = google.get("g", &sgid).unwrap()["recurrence"].as_array().unwrap();
+        assert!(
+            rec.iter().any(|l| l.as_str() == Some("RRULE:FREQ=DAILY;UNTIL=20261203T055959Z")),
+            "series truncated on Google: {rec:?}"
+        );
+    }
 }

@@ -29,14 +29,21 @@ export function ask(title: string, message: string, answers: [key: string, label
     const cancel = el("button", undefined, "Cancel");
     cancel.type = "button";
     cancel.addEventListener("click", () => finish(null));
+    const stacked = answers.length > 2;
     const buttons = answers.map(([key, label], i) => {
-      const button = el("button", i === answers.length - 1 ? "primary" : undefined, label);
+      const primary = !stacked && i === answers.length - 1;
+      const button = el("button", primary ? "primary" : undefined, label);
       button.type = "button";
       button.addEventListener("click", () => finish(key));
       return button;
     });
-    askButtons.replaceChildren(el("span", "spacer"), cancel, ...buttons);
+    askButtons.classList.toggle("stacked", stacked);
+    if (stacked) {
+      askButtons.replaceChildren(...buttons, cancel);
+    } else {
+      askButtons.replaceChildren(el("span", "spacer"), cancel, ...buttons);
+    }
     askDialog.showModal();
-    buttons[buttons.length - 1]?.focus();
+    (stacked ? buttons[0] : buttons[buttons.length - 1])?.focus();
   });
 }
