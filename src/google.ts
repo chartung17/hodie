@@ -3,19 +3,9 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { byId, el } from "./shared";
+import { byId, el, type GoogleStatus } from "./shared";
 
-export interface GoogleStatus {
-  /** This copy of Hodie was built with Google sign-in. */
-  available: boolean;
-  account: string | null;
-  /** Hodie has a working sign-in for `account`. */
-  connected: boolean;
-  signingIn: boolean;
-  syncing: boolean;
-  lastSynced: number | null;
-  error: string | null;
-}
+export type { GoogleStatus };
 
 /** A Google calendar, and the Hodie calendar it's synced with (if any). */
 export interface GoogleCalendarChoice {
@@ -35,6 +25,7 @@ let status: GoogleStatus = {
   syncing: false,
   lastSynced: null,
   error: null,
+  syncAlert: false,
 };
 const listeners = new Set<() => void>();
 
@@ -224,6 +215,8 @@ byId<HTMLButtonElement>("google-add-cancel").addEventListener("click", () => add
 const syncBox = byId<HTMLDivElement>("sync-box");
 const syncNow = byId<HTMLButtonElement>("sync-now");
 const syncStatus = byId<HTMLParagraphElement>("sync-status");
+const syncSignIn = byId<HTMLButtonElement>("sync-sign-in");
+const syncCancel = byId<HTMLButtonElement>("sync-cancel");
 
 function renderSidebar(): void {
   const s = status;
@@ -231,15 +224,20 @@ function renderSidebar(): void {
   if (syncBox.hidden) return;
   syncNow.hidden = !s.connected;
   syncNow.disabled = s.syncing;
-  syncStatus.classList.toggle("error", Boolean(s.error) || !s.connected);
+  syncSignIn.hidden = s.connected || s.signingIn;
+  syncCancel.hidden = !s.signingIn;
+  syncStatus.classList.toggle("error", !s.signingIn && (Boolean(s.error) || !s.connected));
   syncStatus.title = s.error ?? "";
-  if (!s.connected) syncStatus.textContent = "Google sync is stopped: sign in again in Settings.";
+  if (s.signingIn) syncStatus.textContent = "Finish signing in in your browser…";
+  else if (!s.connected) syncStatus.textContent = "Google sync is stopped.";
   else if (s.syncing) syncStatus.textContent = "Syncing…";
   else if (s.error) syncStatus.textContent = "The last sync didn't work. Hover here for details.";
   else syncStatus.textContent = s.lastSynced ? `Last synced ${ago(s.lastSynced)}` : "Not synced yet";
 }
 
 syncNow.addEventListener("click", () => void invoke("google_sync_now"));
+syncSignIn.addEventListener("click", () => void run(() => invoke("google_sign_in")));
+syncCancel.addEventListener("click", () => void invoke("google_cancel_sign_in"));
 
 // ---- Keeping up to date -------------------------------------------------------
 

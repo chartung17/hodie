@@ -19,7 +19,7 @@ import { initGoogle } from "./google";
 import { openExisting, openNew, type FormValues } from "./editor";
 import "./sidebar";
 import { localDate, localTime } from "./recurrence";
-import { byId, el, followColorScheme, keepInSync, type ImportSummary, type Occurrence } from "./shared";
+import { byId, el, followColorScheme, keepInSync, type ImportSummary, type Occurrence, type Settings } from "./shared";
 
 followColorScheme();
 
@@ -159,10 +159,7 @@ const autostart = byId<HTMLInputElement>("autostart");
 const settingsError = byId<HTMLParagraphElement>("settings-error");
 const closeAction = byId<HTMLSelectElement>("close-action");
 const closeHint = byId<HTMLParagraphElement>("close-hint");
-
-interface Settings {
-  closeToTray: boolean;
-}
+const reminderDensity = byId<HTMLSelectElement>("reminder-density");
 
 function showCloseHint(): void {
   closeHint.textContent =
@@ -184,10 +181,25 @@ function openSettings(): void {
   invoke<Settings>("get_settings")
     .then((settings) => {
       closeAction.value = settings.closeToTray ? "tray" : "quit";
+      reminderDensity.value = settings.compactReminders ? "compact" : "large";
       showCloseHint();
     })
     .catch(() => {});
   settingsDialog.showModal();
+}
+
+async function saveSettings(): Promise<void> {
+  try {
+    const settings: Settings = {
+      closeToTray: closeAction.value === "tray",
+      compactReminders: reminderDensity.value === "compact",
+    };
+    await invoke("set_settings", { settings });
+    settingsError.hidden = true;
+  } catch (err) {
+    settingsError.textContent = `Couldn't save the setting: ${err}`;
+    settingsError.hidden = false;
+  }
 }
 
 autostart.addEventListener("change", async () => {
@@ -202,16 +214,12 @@ autostart.addEventListener("change", async () => {
   }
 });
 
-closeAction.addEventListener("change", async () => {
+closeAction.addEventListener("change", () => {
   showCloseHint();
-  try {
-    await invoke("set_settings", { settings: { closeToTray: closeAction.value === "tray" } });
-    settingsError.hidden = true;
-  } catch (err) {
-    settingsError.textContent = `Couldn't save the setting: ${err}`;
-    settingsError.hidden = false;
-  }
+  void saveSettings();
 });
+
+reminderDensity.addEventListener("change", () => void saveSettings());
 
 byId<HTMLButtonElement>("settings-close").addEventListener("click", () => settingsDialog.close());
 

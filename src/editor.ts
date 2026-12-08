@@ -595,14 +595,38 @@ form.addEventListener("submit", async (event) => {
 deleteButton.addEventListener("click", async () => {
   try {
     if (target.kind === "occurrence") {
-      const scope = await ask("Delete a repeating event", "Delete only this occurrence, or all occurrences?", [
+      const scope = await ask("Delete a repeating event", "Which occurrences do you want to delete?", [
         ["one", "Only this one"],
+        ["following", "This and following"],
         ["all", "All occurrences"],
       ]);
       if (scope === "one") {
         await invoke("delete_occurrence", { seriesId: target.details.id, originalStart: target.originalStart });
+      } else if (scope === "following") {
+        await invoke("delete_following_occurrences", {
+          seriesId: target.details.id,
+          originalStart: target.originalStart,
+        });
       } else if (scope === "all") {
         await invoke("delete_event", { id: target.details.id });
+      } else {
+        return;
+      }
+    } else if (target.kind === "event" && target.details.seriesId && target.details.originalStart) {
+      const scope = await ask("Delete a repeating event", "Which occurrences do you want to delete?", [
+        ["one", "Only this one"],
+        ["following", "This and following"],
+        ["all", "All occurrences"],
+      ]);
+      if (scope === "one") {
+        await invoke("delete_event", { id: target.details.id });
+      } else if (scope === "following") {
+        await invoke("delete_following_occurrences", {
+          seriesId: target.details.seriesId,
+          originalStart: target.details.originalStart,
+        });
+      } else if (scope === "all") {
+        await invoke("delete_event", { id: target.details.seriesId });
       } else {
         return;
       }

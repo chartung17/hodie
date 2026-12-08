@@ -8,11 +8,24 @@
   </head>
 
   <body>
-    <main class="page compact">
+    <main id="page" class="page compact density-compact">
+      <div id="sync-alert" class="sync-alert" role="alert" hidden>
+        <div class="sync-alert-text">
+          <strong>Google sync is stopped</strong>
+          <span id="sync-alert-message">Events and reminders won't sync with Google until you sign in again.</span>
+        </div>
+        <div class="sync-alert-actions">
+          <button id="sync-alert-sign-in" type="button" class="primary">Sign in again</button>
+          <button id="sync-alert-cancel" type="button" hidden>Cancel</button>
+          <button id="sync-alert-dismiss" type="button">Dismiss</button>
+        </div>
+      </div>
       <ul id="list" class="reminder-list"></ul>
       <p id="empty" class="muted" hidden>Nothing is due right now.</p>
       <p id="error" class="error" hidden></p>
       <footer class="footer">
+        <button id="density-toggle" type="button" class="link small" title="Switch reminder layout"></button>
+        <span class="spacer"></span>
         <div id="all-actions" class="reminder-actions">
           <select id="snooze-all-for" title="Snooze all for"></select>
           <button id="snooze-all" type="button">Snooze all</button>
