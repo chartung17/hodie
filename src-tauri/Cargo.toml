@@ -1,6 +1,6 @@
 [package]
 name = "hodie"
-version = "0.1.0"
+version = "0.1.1"
 description = "A desktop calendar with reminders you can rely on"
 authors = ["chartung17"]
 license = "MIT"
