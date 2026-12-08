@@ -1,8 +1,9 @@
 # Builds installers for Windows, macOS and Linux and attaches them to a draft
 # GitHub Release.
 #
-# To release: set the version in src-tauri/tauri.conf.json (and package.json /
-# src-tauri/Cargo.toml), merge to main, then tag that commit and push the tag:
+# To release: set the version in src-tauri/tauri.conf.json, package.json, and
+# src-tauri/Cargo.toml (plus package-lock.json and src-tauri/Cargo.lock to
+# match), merge to main, then tag that commit and push the tag:
 #   git tag v0.1.0
 #   git push origin v0.1.0
 # When the builds finish, review the draft release on GitHub and publish it.
