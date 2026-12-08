@@ -193,8 +193,11 @@ The installers end up in `src-tauri/target/release/bundle/`.
 Installers for Windows, macOS and Linux are built automatically by GitHub
 Actions:
 
-1. Set the new version in `src-tauri/tauri.conf.json` (and `package.json` /
-   `src-tauri/Cargo.toml` to match), merge it to `main`.
+1. Set the new version in `src-tauri/tauri.conf.json`, `package.json`, and
+   `src-tauri/Cargo.toml`, and update the lock files to match (`package-lock.json`
+   and `src-tauri/Cargo.lock`, e.g. `npm install --package-lock-only` and
+   `cargo update --workspace --offline --manifest-path src-tauri/Cargo.toml`),
+   then merge to `main`.
 2. Tag that commit and push the tag:
    `git tag v0.1.0 && git push origin v0.1.0`
 3. The **Release** workflow builds the installers and attaches them to a
