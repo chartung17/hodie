@@ -200,11 +200,31 @@ Actions:
    then merge to `main`.
 2. Tag that commit and push the tag:
    `git tag v0.1.0 && git push origin v0.1.0`
-3. The **Release** workflow builds the installers and attaches them to a
-   *draft* GitHub Release. Review it, then click **Publish**.
+3. The **Release** workflow builds the installers, signs the updater bundles,
+   generates `latest.json`, and attaches everything to a *draft* GitHub
+   Release. Review it, then click **Publish**.
 
 The builds aren't code-signed yet, so Windows SmartScreen and macOS Gatekeeper
 will warn when you install them.
+
+### Auto-updates
+
+Hodie checks GitHub Releases (`latest.json`) shortly after startup, every 12
+hours, and whenever you click **Check for updates** in Settings. Updates are
+verified with a Tauri signing keypair (one-time setup):
+
+1. Generate a keypair on your computer:
+   ```sh
+   npx tauri signer generate -w ~/.tauri/hodie.key
+   ```
+   Keep `~/.tauri/hodie.key` somewhere safe (if you lose it, existing installs
+   won't be able to verify future updates).
+2. Add the repository's GitHub secrets (**Settings → Secrets and variables →
+   Actions**):
+   - `TAURI_SIGNING_PRIVATE_KEY`: the contents of `~/.tauri/hodie.key`
+   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: the password you chose (leave unset
+     if you used an empty password)
+   - `HODIE_UPDATER_PUBKEY`: the contents of `~/.tauri/hodie.key.pub`
 
 ## Project layout
 

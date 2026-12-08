@@ -16,6 +16,7 @@ import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { fillCalendarSelect, isWritable, onCalendarsChanged, reloadCalendars, textColorFor } from "./calendars";
 import { initGoogle } from "./google";
+import { initUpdater } from "./updater";
 import { openExisting, openNew, type FormValues } from "./editor";
 import "./sidebar";
 import { localDate, localTime } from "./recurrence";
@@ -146,6 +147,7 @@ calendar.render();
 // Events and calendars change together (e.g. a calendar's color or
 // visibility), so refresh both.
 void initGoogle();
+void initUpdater();
 
 void keepInSync("calendar-changed", async () => {
   await reloadCalendars();

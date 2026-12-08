@@ -19,6 +19,10 @@
           <button type="button" id="sync-sign-in" class="primary small sync-action" hidden>Sign in again</button>
           <button type="button" id="sync-cancel" class="small sync-action" hidden>Cancel</button>
         </div>
+        <div id="update-box" class="sync-box" hidden>
+          <p id="update-text" class="small"></p>
+          <button type="button" id="update-install" class="primary small sync-action">Update and restart</button>
+        </div>
       </aside>
       <div id="calendar" class="calendar"></div>
     </div>
@@ -237,6 +241,9 @@
         <button type="button" id="export-ics">Export to .ics file…</button>
       </div>
       <div id="io-result" class="io-result" hidden></div>
+
+      <h3 class="section">Updates</h3>
+      <div id="update-settings" class="google-box"></div>
 
       <p id="settings-error" class="error" hidden></p>
       <div class="actions">

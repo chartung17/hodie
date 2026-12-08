@@ -6,6 +6,7 @@ mod reminders;
 mod google;
 mod ics;
 mod store;
+mod updater;
 
 use calendar::{CalendarInfo, EventDetails, EventInput, Millis, Occurrence, now_ms};
 use reminders::DueReminder;
@@ -42,6 +43,7 @@ pub(crate) struct AppState {
     /// you've minimized stays minimized until there's a new reminder.
     due_at_last_check: Mutex<HashSet<String>>,
     pub(crate) google: google::GoogleState,
+    pub(crate) updater: updater::UpdaterState,
 }
 
 impl AppState {
@@ -356,7 +358,7 @@ fn window_state_flags() -> StateFlags {
 
 /// Save every window's size and position now, not only when Hodie quits, so
 /// they're kept even if the computer shuts down with Hodie still running.
-fn save_window_state(app: &AppHandle) {
+pub(crate) fn save_window_state(app: &AppHandle) {
     if let Err(err) = app.save_window_state(window_state_flags()) {
         eprintln!("Couldn't save the window size and position: {err}");
     }
@@ -415,6 +417,7 @@ pub fn run() {
         )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             Some(vec![AUTOSTART_FLAG]),
@@ -426,10 +429,12 @@ pub fn run() {
                 store: Mutex::new(CalendarStore::load(&data_dir, now_ms())),
                 due_at_last_check: Mutex::new(HashSet::new()),
                 google: google::GoogleState::new(),
+                updater: updater::UpdaterState::new(),
             });
 
             build_tray(app.handle())?;
             google::start(app.handle(), refresh_windows);
+            updater::start(app.handle());
 
             // At login, start quietly in the tray; otherwise show the window.
             let started_at_login = std::env::args().any(|arg| arg == AUTOSTART_FLAG);
@@ -501,6 +506,9 @@ pub fn run() {
             google::google_add_calendars,
             google::set_calendar_google,
             google::google_sync_now,
+            updater::update_status,
+            updater::check_for_update,
+            updater::install_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Hodie");
