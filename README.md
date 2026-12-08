@@ -9,6 +9,7 @@
 Windows, macOS and Linux, built around **reminders you can rely on**.
 
 Website: <https://chartung17.github.io/hodie/> ·
+[Changelog](CHANGELOG.md) ·
 [Privacy policy](https://chartung17.github.io/hodie/privacy.html) ·
 [Terms of use](https://chartung17.github.io/hodie/terms.html) ·
 Contact: hodie.calendar@gmail.com
@@ -194,10 +195,11 @@ Installers for Windows, macOS and Linux are built automatically by GitHub
 Actions:
 
 1. Set the new version in `src-tauri/tauri.conf.json`, `package.json`, and
-   `src-tauri/Cargo.toml`, and update the lock files to match (`package-lock.json`
+   `src-tauri/Cargo.toml`, update the lock files to match (`package-lock.json`
    and `src-tauri/Cargo.lock`, e.g. `npm install --package-lock-only` and
    `cargo update --workspace --offline --manifest-path src-tauri/Cargo.toml`),
-   then merge to `main`.
+   move the `[Unreleased]` entries in `CHANGELOG.md` under the new version,
+   and merge to `main`.
 2. Tag that commit and push the tag:
    `git tag v0.1.0 && git push origin v0.1.0`
 3. The **Release** workflow builds the installers, signs the updater bundles,
