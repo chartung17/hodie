@@ -400,6 +400,38 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Record panics in `crash.log` inside Hodie's app data folder, since release
+/// builds on Windows don't attach a console window.
+fn install_crash_log_hook(data_dir: std::path::PathBuf) {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let log_path = data_dir.join("crash.log");
+        let thread = std::thread::current();
+        let thread_name = thread.name().unwrap_or("unnamed");
+        let location = info
+            .location()
+            .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+            .unwrap_or_else(|| "unknown location".to_string());
+        let message = if let Some(s) = info.payload().downcast_ref::<&str>() {
+            (*s).to_string()
+        } else if let Some(s) = info.payload().downcast_ref::<String>() {
+            s.clone()
+        } else {
+            "panic".to_string()
+        };
+        let entry = format!(
+            "[{} ms] v{} panic on thread '{thread_name}' at {location}: {message}\n",
+            now_ms(),
+            env!("CARGO_PKG_VERSION"),
+        );
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&log_path) {
+            use std::io::Write;
+            let _ = file.write_all(entry.as_bytes());
+        }
+        previous(info);
+    }));
+}
+
 // ---- Startup ------------------------------------------------------------
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -425,6 +457,7 @@ pub fn run() {
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
+            install_crash_log_hook(data_dir.clone());
             app.manage(AppState {
                 store: Mutex::new(CalendarStore::load(&data_dir, now_ms())),
                 due_at_last_check: Mutex::new(HashSet::new()),

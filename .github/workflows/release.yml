@@ -59,6 +59,17 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Verify updater signing secrets
+        shell: bash
+        env:
+          HODIE_UPDATER_PUBKEY: ${{ secrets.HODIE_UPDATER_PUBKEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$HODIE_UPDATER_PUBKEY" ] || [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::Missing HODIE_UPDATER_PUBKEY or TAURI_SIGNING_PRIVATE_KEY secret (see Auto-updates in README.md)."
+            exit 1
+          fi
+
       - name: Build installers
         uses: tauri-apps/tauri-action@v1
         env:
