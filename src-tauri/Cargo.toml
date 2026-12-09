@@ -36,6 +36,7 @@ getrandom = "0.3"
 tauri-plugin-opener = "2"
 reqwest = { version = "0.13", features = ["blocking", "json", "form"] }
 tauri-plugin-window-state = "2.5.1"
+tauri-plugin-updater = "2"
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

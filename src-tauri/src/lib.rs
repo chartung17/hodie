@@ -6,6 +6,7 @@ mod reminders;
 mod google;
 mod ics;
 mod store;
+mod updater;
 
 use calendar::{CalendarInfo, EventDetails, EventInput, Millis, Occurrence, now_ms};
 use reminders::DueReminder;
@@ -42,6 +43,7 @@ pub(crate) struct AppState {
     /// you've minimized stays minimized until there's a new reminder.
     due_at_last_check: Mutex<HashSet<String>>,
     pub(crate) google: google::GoogleState,
+    pub(crate) updater: updater::UpdaterState,
 }
 
 impl AppState {
@@ -356,7 +358,7 @@ fn window_state_flags() -> StateFlags {
 
 /// Save every window's size and position now, not only when Hodie quits, so
 /// they're kept even if the computer shuts down with Hodie still running.
-fn save_window_state(app: &AppHandle) {
+pub(crate) fn save_window_state(app: &AppHandle) {
     if let Err(err) = app.save_window_state(window_state_flags()) {
         eprintln!("Couldn't save the window size and position: {err}");
     }
@@ -398,6 +400,38 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Record panics in `crash.log` inside Hodie's app data folder, since release
+/// builds on Windows don't attach a console window.
+fn install_crash_log_hook(data_dir: std::path::PathBuf) {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let log_path = data_dir.join("crash.log");
+        let thread = std::thread::current();
+        let thread_name = thread.name().unwrap_or("unnamed");
+        let location = info
+            .location()
+            .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+            .unwrap_or_else(|| "unknown location".to_string());
+        let message = if let Some(s) = info.payload().downcast_ref::<&str>() {
+            (*s).to_string()
+        } else if let Some(s) = info.payload().downcast_ref::<String>() {
+            s.clone()
+        } else {
+            "panic".to_string()
+        };
+        let entry = format!(
+            "[{} ms] v{} panic on thread '{thread_name}' at {location}: {message}\n",
+            now_ms(),
+            env!("CARGO_PKG_VERSION"),
+        );
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&log_path) {
+            use std::io::Write;
+            let _ = file.write_all(entry.as_bytes());
+        }
+        previous(info);
+    }));
+}
+
 // ---- Startup ------------------------------------------------------------
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -415,6 +449,7 @@ pub fn run() {
         )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             Some(vec![AUTOSTART_FLAG]),
@@ -422,14 +457,17 @@ pub fn run() {
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
+            install_crash_log_hook(data_dir.clone());
             app.manage(AppState {
                 store: Mutex::new(CalendarStore::load(&data_dir, now_ms())),
                 due_at_last_check: Mutex::new(HashSet::new()),
                 google: google::GoogleState::new(),
+                updater: updater::UpdaterState::new(),
             });
 
             build_tray(app.handle())?;
             google::start(app.handle(), refresh_windows);
+            updater::start(app.handle());
 
             // At login, start quietly in the tray; otherwise show the window.
             let started_at_login = std::env::args().any(|arg| arg == AUTOSTART_FLAG);
@@ -501,6 +539,9 @@ pub fn run() {
             google::google_add_calendars,
             google::set_calendar_google,
             google::google_sync_now,
+            updater::update_status,
+            updater::check_for_update,
+            updater::install_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Hodie");

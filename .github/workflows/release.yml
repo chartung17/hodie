@@ -59,6 +59,17 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Verify updater signing secrets
+        shell: bash
+        env:
+          HODIE_UPDATER_PUBKEY: ${{ secrets.HODIE_UPDATER_PUBKEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$HODIE_UPDATER_PUBKEY" ] || [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::Missing HODIE_UPDATER_PUBKEY or TAURI_SIGNING_PRIVATE_KEY secret (see Auto-updates in README.md)."
+            exit 1
+          fi
+
       - name: Build installers
         uses: tauri-apps/tauri-action@v1
         env:
@@ -66,6 +77,10 @@ jobs:
           # Built into the app for Google Calendar sync (see the README).
           HODIE_GOOGLE_CLIENT_ID: ${{ secrets.HODIE_GOOGLE_CLIENT_ID }}
           HODIE_GOOGLE_CLIENT_SECRET: ${{ secrets.HODIE_GOOGLE_CLIENT_SECRET }}
+          # Auto-update signing keypair (see "Auto-updates" in the README).
+          HODIE_UPDATER_PUBKEY: ${{ secrets.HODIE_UPDATER_PUBKEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           # Only create a release when triggered by a version tag. (When run by
           # hand these are empty, which tells the action to build only.)
@@ -88,8 +103,7 @@ jobs:
           releaseAssetNamePattern: "[name]_[platform]_[arch][setup][ext]"
           releaseDraft: true
           prerelease: false
-          args: ${{ matrix.args }}
-          # Auto-updates aren't set up yet (they need a signing key).
-          uploadUpdaterJson: false
+          args: --config src-tauri/tauri.updater.conf.json ${{ matrix.args }}
+          uploadUpdaterJson: true
           # When run by hand, keep the installers as downloadable workflow artifacts.
           uploadWorkflowArtifacts: ${{ github.ref_type != 'tag' }}

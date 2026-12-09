@@ -1,7 +1,7 @@
 // Runs before Hodie is compiled.
 
 /// Settings that are built into the app (see `.env.example`).
-const BUILT_IN: [&str; 2] = ["HODIE_GOOGLE_CLIENT_ID", "HODIE_GOOGLE_CLIENT_SECRET"];
+const BUILT_IN: [&str; 3] = ["HODIE_GOOGLE_CLIENT_ID", "HODIE_GOOGLE_CLIENT_SECRET", "HODIE_UPDATER_PUBKEY"];
 
 fn main() {
     // Rebuild when these change, whether they come from the environment

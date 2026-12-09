@@ -9,6 +9,7 @@
 Windows, macOS and Linux, built around **reminders you can rely on**.
 
 Website: <https://chartung17.github.io/hodie/> ·
+[Changelog](CHANGELOG.md) ·
 [Privacy policy](https://chartung17.github.io/hodie/privacy.html) ·
 [Terms of use](https://chartung17.github.io/hodie/terms.html) ·
 Contact: hodie.calendar@gmail.com
@@ -194,17 +195,38 @@ Installers for Windows, macOS and Linux are built automatically by GitHub
 Actions:
 
 1. Set the new version in `src-tauri/tauri.conf.json`, `package.json`, and
-   `src-tauri/Cargo.toml`, and update the lock files to match (`package-lock.json`
+   `src-tauri/Cargo.toml`, update the lock files to match (`package-lock.json`
    and `src-tauri/Cargo.lock`, e.g. `npm install --package-lock-only` and
    `cargo update --workspace --offline --manifest-path src-tauri/Cargo.toml`),
-   then merge to `main`.
+   move the `[Unreleased]` entries in `CHANGELOG.md` under the new version,
+   and merge to `main`.
 2. Tag that commit and push the tag:
    `git tag v0.1.0 && git push origin v0.1.0`
-3. The **Release** workflow builds the installers and attaches them to a
-   *draft* GitHub Release. Review it, then click **Publish**.
+3. The **Release** workflow builds the installers, signs the updater bundles,
+   generates `latest.json`, and attaches everything to a *draft* GitHub
+   Release. Review it, then click **Publish**.
 
 The builds aren't code-signed yet, so Windows SmartScreen and macOS Gatekeeper
 will warn when you install them.
+
+### Auto-updates
+
+Hodie checks GitHub Releases (`latest.json`) shortly after startup, every 12
+hours, and whenever you click **Check for updates** in Settings. Updates are
+verified with a Tauri signing keypair (one-time setup):
+
+1. Generate a keypair on your computer:
+   ```sh
+   npx tauri signer generate -w ~/.tauri/hodie.key
+   ```
+   Keep `~/.tauri/hodie.key` somewhere safe (if you lose it, existing installs
+   won't be able to verify future updates).
+2. Add the repository's GitHub secrets (**Settings → Secrets and variables →
+   Actions**):
+   - `TAURI_SIGNING_PRIVATE_KEY`: the contents of `~/.tauri/hodie.key`
+   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: the password you chose (leave unset
+     if you used an empty password)
+   - `HODIE_UPDATER_PUBKEY`: the contents of `~/.tauri/hodie.key.pub`
 
 ## Project layout
 
